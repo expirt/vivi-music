@@ -18,6 +18,10 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.activity.compose.BackHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -63,6 +67,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -121,11 +127,13 @@ import coil3.size.Size as CoilSize
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import android.view.ViewTreeObserver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -138,8 +146,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import dev.chrisbanes.haze.HazeState
 import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.Player.STATE_ENDED
@@ -247,6 +257,7 @@ import com.music.vivi.Motionartwork.vivimusic.ViviMusicMotionartworkProvider
 import com.music.vivi.constants.MotionartworkSource
 import com.music.vivi.constants.MotionartworkSourceKey
 import com.music.vivi.constants.CanvasThumbnailAnimationKey
+import com.music.vivi.constants.ImmersiveModeEnhancedKey
 import com.music.vivi.constants.SpotifyCanvasEnabledKey
 import com.music.spotify.Spotify
 import com.music.spotify.SpotifyCanvasProvider
@@ -329,19 +340,36 @@ fun BottomSheetPlayer(
     val isKeepScreenOn by rememberPreference(KeepScreenOn, false)
     val keepScreenOn = isPlaying && isKeepScreenOn
 
-    DisposableEffect(playerBackground, state.isExpanded, useDarkTheme, keepScreenOn) {
-        val window = (context as? android.app.Activity)?.window
+    val (immersiveModeEnhanced) = rememberPreference(ImmersiveModeEnhancedKey, defaultValue = false)
+    var isImmersiveMode by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    val window = (context as? android.app.Activity)?.window
+    val insetsController = remember(window) {
+        window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+    }
+    val originalCutoutMode = remember(window) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && window != null) {
+            window.attributes.layoutInDisplayCutoutMode
+        } else {
+            0
+        }
+    }
+
+    DisposableEffect(playerBackground, state.isExpanded, useDarkTheme, keepScreenOn, isImmersiveMode) {
         if (window != null && state.isExpanded) {
             WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
-            val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
 
-            
-            when (playerBackground) {
-                PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.GRADIENT, PlayerBackgroundStyle.GLOW_ANIMATED, PlayerBackgroundStyle.APPLE_MUSIC, PlayerBackgroundStyle.LIVE_MESH -> {
-                    insetsController.isAppearanceLightStatusBars = false
-                }
-                PlayerBackgroundStyle.DEFAULT -> {
-                    insetsController.isAppearanceLightStatusBars = !useDarkTheme
+            if (!isImmersiveMode) {
+                when (playerBackground) {
+                    PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.GRADIENT, PlayerBackgroundStyle.GLOW_ANIMATED, PlayerBackgroundStyle.APPLE_MUSIC, PlayerBackgroundStyle.LIVE_MESH -> {
+                        controller.isAppearanceLightStatusBars = false
+                    }
+                    PlayerBackgroundStyle.DEFAULT -> {
+                        controller.isAppearanceLightStatusBars = !useDarkTheme
+                    }
                 }
             }
 
@@ -353,9 +381,13 @@ fun BottomSheetPlayer(
         
         onDispose {
             if (window != null) {
-                val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
 
-                insetsController.isAppearanceLightStatusBars = !useDarkTheme
+                controller.isAppearanceLightStatusBars = !useDarkTheme
+                if (!isImmersiveMode) {
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                }
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
@@ -913,6 +945,135 @@ fun BottomSheetPlayer(
         mutableStateOf(false)
     }
 
+    LaunchedEffect(immersiveModeEnhanced) {
+        if (!immersiveModeEnhanced && isImmersiveMode) {
+            isImmersiveMode = false
+        }
+    }
+
+    LaunchedEffect(state.isCollapsed, state.isDismissed) {
+        if ((state.isCollapsed || state.isDismissed) && isImmersiveMode) {
+            isImmersiveMode = false
+        }
+    }
+
+    LaunchedEffect(isImmersiveMode) {
+        if (window != null && insetsController != null) {
+            if (isImmersiveMode) {
+                insetsController.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                insetsController.hide(WindowInsetsCompat.Type.systemBars())
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    window.attributes.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    window.attributes.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+                window.attributes = window.attributes
+            } else {
+                insetsController.show(WindowInsetsCompat.Type.systemBars())
+                insetsController.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    window.attributes.layoutInDisplayCutoutMode = originalCutoutMode
+                    window.attributes = window.attributes
+                }
+            }
+        }
+    }
+
+    val view = LocalView.current
+    val rehideRunnable = remember(window) {
+        Runnable {
+            if (isImmersiveMode && window != null) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    DisposableEffect(view, isImmersiveMode) {
+        if (!isImmersiveMode || window == null) return@DisposableEffect onDispose {}
+
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+
+        val focusChangeListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+            if (hasFocus && isImmersiveMode) {
+                view.removeCallbacks(rehideRunnable)
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(focusChangeListener)
+
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { v, insets ->
+            if (isImmersiveMode) {
+                val statusVisible = insets.isVisible(WindowInsetsCompat.Type.statusBars())
+                val navVisible = insets.isVisible(WindowInsetsCompat.Type.navigationBars())
+                if (statusVisible || navVisible) {
+                    v.removeCallbacks(rehideRunnable)
+                    v.postDelayed(rehideRunnable, 2500)
+                }
+            }
+            ViewCompat.onApplyWindowInsets(v, insets)
+        }
+
+        onDispose {
+            view.viewTreeObserver.removeOnWindowFocusChangeListener(focusChangeListener)
+            view.removeCallbacks(rehideRunnable)
+            ViewCompat.setOnApplyWindowInsetsListener(window.decorView, null)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                if (isImmersiveMode && window != null && insetsController != null) {
+                    insetsController.show(WindowInsetsCompat.Type.systemBars())
+                    insetsController.systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        window.attributes.layoutInDisplayCutoutMode = originalCutoutMode
+                        window.attributes = window.attributes
+                    }
+                }
+            } else if (event == Lifecycle.Event.ON_RESUME) {
+                if (isImmersiveMode && !state.isCollapsed && window != null && insetsController != null) {
+                    insetsController.systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    insetsController.hide(WindowInsetsCompat.Type.systemBars())
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        window.attributes.layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        window.attributes.layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                    window.attributes = window.attributes
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (isImmersiveMode && window != null && insetsController != null) {
+                insetsController.show(WindowInsetsCompat.Type.systemBars())
+                insetsController.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    window.attributes.layoutInDisplayCutoutMode = originalCutoutMode
+                    window.attributes = window.attributes
+                }
+            }
+        }
+    }
+
     // Position update - only for local playback
     // When casting, we use castPosition directly to avoid sync issues
     // Use isPlaying instead of playbackState to ensure continuous updates during playback
@@ -973,6 +1134,7 @@ fun BottomSheetPlayer(
     BottomSheet(
         state = state,
         modifier = modifier,
+        backHandlerEnabled = !(isImmersiveMode || showInlineLyrics || isFullScreen),
         background = {
             Box(
                 modifier = Modifier
@@ -1354,6 +1516,17 @@ fun BottomSheetPlayer(
             )
         },
     ) {
+        BackHandler(enabled = isImmersiveMode || showInlineLyrics || isFullScreen) {
+            if (isImmersiveMode) {
+                isImmersiveMode = false
+                isFullScreen = false
+            } else if (isFullScreen) {
+                isFullScreen = false
+            } else if (showInlineLyrics) {
+                showInlineLyrics = false
+            }
+        }
+
         if (usePlayerV2) {
              PlayerV2(state, navController, modifier)
         } else {
@@ -1613,7 +1786,13 @@ fun BottomSheetPlayer(
                         AnimatedContent(targetState = showInlineLyrics, label = "DownloadButton") { showLyrics ->
                             if (showLyrics) {
                                 FilledIconButton(
-                                    onClick = { isFullScreen = !isFullScreen },
+                                    onClick = {
+                                        if (immersiveModeEnhanced) {
+                                            isImmersiveMode = !isImmersiveMode
+                                        } else {
+                                            isFullScreen = !isFullScreen
+                                        }
+                                    },
                                     shape = shareShape,
                                     colors = IconButtonDefaults.filledIconButtonColors(
                                         containerColor = textButtonColor,
@@ -1757,7 +1936,13 @@ fun BottomSheetPlayer(
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(24.dp))
                                     .background(textButtonColor.copy(alpha = 0.2f))
-                                    .clickable { isFullScreen = !isFullScreen },
+                                    .clickable {
+                                        if (immersiveModeEnhanced) {
+                                            isImmersiveMode = !isImmersiveMode
+                                        } else {
+                                            isFullScreen = !isFullScreen
+                                        }
+                                    },
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.fullscreen),
@@ -2689,34 +2874,43 @@ fun BottomSheetPlayer(
                         }
                     }
 
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .weight(if (showInlineLyrics) 0.65f else 1f, false)
-                            .animateContentSize()
-                            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+                    AnimatedVisibility(
+                        visible = !isImmersiveMode,
+                        enter = fadeIn(tween(200)),
+                        exit = fadeOut(tween(200))
                     ) {
-                        Spacer(Modifier.weight(1f))
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .weight(if (showInlineLyrics) 0.65f else 1f, false)
+                                .animateContentSize()
+                                .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+                        ) {
+                            Spacer(Modifier.weight(1f))
 
-                        mediaMetadata?.let {
-                            controlsContent(it)
+                            mediaMetadata?.let {
+                                controlsContent(it)
+                            }
+
+                            Spacer(Modifier.weight(1f))
                         }
-
-                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
 
             else -> {
                 val bottomPadding by animateDpAsState(
-                    targetValue = if (isFullScreen) 0.dp else queueSheetState.collapsedBound,
+                    targetValue = if (isFullScreen || isImmersiveMode) 0.dp else queueSheetState.collapsedBound,
                     label = "bottomPadding"
                 )
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier =
                     Modifier
-                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
+                        .windowInsetsPadding(
+                            if (isImmersiveMode) WindowInsets(0, 0, 0, 0)
+                            else WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)
+                        )
                         .padding(bottom = bottomPadding)
                         .animateContentSize(),
                 ) {
@@ -2750,17 +2944,28 @@ fun BottomSheetPlayer(
                         }
                     }
 
-                    mediaMetadata?.let {
-                        controlsContent(it)
-                    }
+                    AnimatedVisibility(
+                        visible = !isImmersiveMode,
+                        enter = fadeIn(tween(200)),
+                        exit = fadeOut(tween(200))
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            mediaMetadata?.let {
+                                controlsContent(it)
+                            }
 
-                    Spacer(Modifier.height(if (useNewPlayerDesign) 30.dp else 8.dp))
+                            Spacer(Modifier.height(if (useNewPlayerDesign) 30.dp else 8.dp))
+                        }
+                    }
                 }
             }
         }
 
         AnimatedVisibility(
-            visible = !isFullScreen,
+            visible = !isFullScreen && !isImmersiveMode,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = shrinkVertically(shrinkTowards = Alignment.Top) + slideOutVertically(targetOffsetY = { it }) + fadeOut()
         ) {
@@ -2787,6 +2992,22 @@ fun BottomSheetPlayer(
             )
         }
     }
+
+        if (isImmersiveMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(width = 120.dp, height = 72.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            isImmersiveMode = false
+                            isFullScreen = false
+                        }
+                    )
+            )
+        }
     }
 }
 

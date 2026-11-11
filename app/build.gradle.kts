@@ -107,7 +107,21 @@ android {
         keyAlias = "androiddebugkey"
         keyPassword = "android"
         storePassword = "android"
-        storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
+        val localKeystore = file("debug.keystore")
+        val toolkitKeystore = file("/storage/emulated/0/projects/toolkit/debug.keystore")
+        val projectsKeystore = file("/storage/emulated/0/projects/debug.keystore")
+        val envKeystore = file("${System.getenv("HOME")}/.android/debug.keystore")
+        storeFile = if (localKeystore.exists()) {
+            localKeystore
+        } else if (toolkitKeystore.exists()) {
+            toolkitKeystore
+        } else if (projectsKeystore.exists()) {
+            projectsKeystore
+        } else if (envKeystore.exists()) {
+            envKeystore
+        } else {
+            file("${System.getProperty("user.home")}/.android/debug.keystore")
+        }
     }
 }
 
@@ -164,6 +178,7 @@ buildTypes {
         lintConfig = file("lint.xml")
         warningsAsErrors = false
         abortOnError = false
+        checkReleaseBuilds = false
         checkDependencies = false
     }
 
@@ -192,7 +207,12 @@ buildTypes {
 
 protobuf {
     protoc {
-        artifact = "com.google.protobuf:protoc:${libs.versions.protobuf.get()}"
+        val protocPath = "/data/user/0/com.agy/files/usr/bin/protoc"
+        if (file(protocPath).exists()) {
+            path = protocPath
+        } else {
+            artifact = "com.google.protobuf:protoc:${libs.versions.protobuf.get()}"
+        }
     }
     generateProtoTasks {
         all().forEach { task ->

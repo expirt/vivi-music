@@ -62,6 +62,7 @@ fun BottomSheet(
     onDismiss: (() -> Unit)? = null,
     collapsedContent: @Composable BoxScope.() -> Unit,
     isExpandable: Boolean = true,
+    backHandlerEnabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -111,7 +112,7 @@ fun BottomSheet(
                 clip = true
             }
     ) {
-        if (!state.isCollapsed && !state.isDismissed) {
+        if (!state.isCollapsed && !state.isDismissed && backHandlerEnabled) {
             BackHandler(onBack = state::collapseSoft)
         }
 

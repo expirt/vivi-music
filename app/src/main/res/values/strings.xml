@@ -462,4 +462,15 @@
     <string name="library_sync_error">Sync failed — tap to retry</string>
     <string name="listening_summary">Listening summary</string>
     <string name="setting_listening_summary_desc">View your daily listening trends and historical playback analytics.</string>
+
+    <!-- Immersive Mode Enhanced -->
+    <string name="immersive_mode_enhanced">Immersive mode enhanced</string>
+    <string name="immersive_mode_enhanced_desc">Hide the status bar, navigation bar and all UI when tapping the expand icon in the player.</string>
+
+    <!-- Save Downloads to Music Folder -->
+    <string name="save_downloads_to_music">Save downloads to Music folder</string>
+    <string name="save_downloads_to_music_desc">Save downloaded songs to /storage/emulated/0/Music/ as playable audio files</string>
+    <string name="export_downloads_to_music">Export downloaded songs to Music folder</string>
+    <string name="export_downloads_to_music_desc">Copy all existing downloaded songs to /storage/emulated/0/Music/</string>
+    <string name="exported_downloads_success">Successfully exported %d songs to Music folder</string>
 </resources>

@@ -72,6 +72,7 @@ import com.music.vivi.constants.EnableLyricsThumbnailPlayPauseKey
 import com.music.vivi.constants.GridItemSize
 import com.music.vivi.constants.GridItemsSizeKey
 import com.music.vivi.constants.HidePlayerThumbnailKey
+import com.music.vivi.constants.ImmersiveModeEnhancedKey
 import com.music.vivi.constants.ShowPlayerThumbnailShadowKey
 import com.music.vivi.constants.PlayerThumbnailShadowElevationKey
 import com.music.vivi.constants.LibraryFilter
@@ -251,6 +252,10 @@ fun AppearanceSettings(
     )
     val (cropAlbumArt, onCropAlbumArtChange) = rememberPreference(
         CropAlbumArtKey,
+        defaultValue = false
+    )
+    val (immersiveModeEnhanced, onImmersiveModeEnhancedChange) = rememberPreference(
+        ImmersiveModeEnhancedKey,
         defaultValue = false
     )
     val (playerBackground, onPlayerBackgroundChange) =
@@ -1431,6 +1436,27 @@ fun AppearanceSettings(
                         )
                     },
                     onClick = { onCropAlbumArtChange(!cropAlbumArt) }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.fullscreen),
+                    title = { Text(stringResource(R.string.immersive_mode_enhanced)) },
+                    description = { Text(stringResource(R.string.immersive_mode_enhanced_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = immersiveModeEnhanced,
+                            onCheckedChange = onImmersiveModeEnhancedChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (immersiveModeEnhanced) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onImmersiveModeEnhancedChange(!immersiveModeEnhanced) }
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.palette),

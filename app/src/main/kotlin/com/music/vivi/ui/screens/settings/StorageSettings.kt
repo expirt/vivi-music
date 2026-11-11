@@ -17,10 +17,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import android.widget.Toast
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -51,6 +55,7 @@ import com.music.vivi.R
 import com.music.vivi.constants.MaxImageCacheSizeKey
 import com.music.vivi.constants.MaxSongCacheSizeKey
 import com.music.vivi.constants.MaxSpotifyCanvasCacheSizeKey
+import com.music.vivi.constants.SaveDownloadsToMusicKey
 import com.music.vivi.extensions.tryOrNull
 import com.music.vivi.ui.component.ActionPromptDialog
 import com.music.vivi.ui.component.IconButton
@@ -58,12 +63,14 @@ import com.music.vivi.ui.component.ExpressiveSettingGroup
 import com.music.vivi.ui.component.Material3SettingsItem
 import com.music.vivi.ui.utils.backToMain
 import com.music.vivi.ui.utils.formatFileSize
+import com.music.vivi.utils.MusicExportUtils
 import com.music.vivi.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okio.ByteString.Companion.encodeUtf8
 import timber.log.Timber
 import kotlin.math.roundToInt
@@ -94,6 +101,10 @@ fun StorageSettings(
     val (maxSpotifyCanvasCacheSize, onMaxSpotifyCanvasCacheSizeChange) = rememberPreference(
         key = MaxSpotifyCanvasCacheSizeKey,
         defaultValue = 512
+    )
+    val (saveDownloadsToMusic, onSaveDownloadsToMusicChange) = rememberPreference(
+        key = SaveDownloadsToMusicKey,
+        defaultValue = true
     )
     
     val spotifyCanvasCache = LocalPlayerConnection.current?.service?.spotifyCanvasCache
@@ -343,6 +354,48 @@ fun StorageSettings(
                     title = { Text(stringResource(R.string.downloaded_songs)) },
                     trailingContent = {
                         Text(text = formatFileSize(downloadCacheSize))
+                    }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.download),
+                    title = { Text(stringResource(R.string.save_downloads_to_music)) },
+                    description = { Text(stringResource(R.string.save_downloads_to_music_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = saveDownloadsToMusic,
+                            onCheckedChange = onSaveDownloadsToMusicChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (saveDownloadsToMusic) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onSaveDownloadsToMusicChange(!saveDownloadsToMusic) }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.library_music),
+                    title = { Text(stringResource(R.string.export_downloads_to_music)) },
+                    description = { Text(stringResource(R.string.export_downloads_to_music_desc)) },
+                    onClick = {
+                        coroutineScope.launch(Dispatchers.IO) {
+                            val count = MusicExportUtils.exportAllDownloadedSongs(
+                                context = context,
+                                database = database,
+                                downloadCache = downloadCache
+                            )
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.exported_downloads_success, count),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
                     }
                 ),
                 Material3SettingsItem(

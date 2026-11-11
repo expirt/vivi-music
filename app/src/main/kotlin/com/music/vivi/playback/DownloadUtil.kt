@@ -26,6 +26,7 @@ import com.music.innertube.YouTube
 import com.music.vivi.constants.AudioQuality
 import com.music.vivi.constants.AudioQualityKey
 import com.music.vivi.constants.IpVersionKey
+import com.music.vivi.constants.SaveDownloadsToMusicKey
 import com.music.innertube.models.IpVersion
 import okhttp3.Dns
 import java.net.InetAddress
@@ -37,8 +38,11 @@ import com.music.vivi.db.entities.SongEntity
 import com.music.vivi.di.DownloadCache
 import com.music.vivi.di.PlayerCache
 import com.music.vivi.ui.utils.resize
+import com.music.vivi.utils.MusicExportUtils
 import com.music.vivi.utils.YTPlayerUtils
+import com.music.vivi.utils.dataStore
 import com.music.vivi.utils.enumPreference
+import com.music.vivi.utils.get
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -272,6 +276,22 @@ constructor(
                             when (download.state) {
                                 Download.STATE_COMPLETED -> {
                                     database.updateDownloadedInfo(download.request.id, true, LocalDateTime.now())
+                                    if (appContext.dataStore.get(SaveDownloadsToMusicKey, true)) {
+                                        try {
+                                            val song = database.getSongById(download.request.id)
+                                            if (song != null) {
+                                                MusicExportUtils.exportDownloadedSong(
+                                                    context = appContext,
+                                                    songId = download.request.id,
+                                                    song = song,
+                                                    downloadCache = downloadCache,
+                                                    database = database,
+                                                )
+                                            }
+                                        } catch (e: Exception) {
+                                            Timber.tag("DownloadUtil").e(e, "Failed to auto-export downloaded song to Music directory")
+                                        }
+                                    }
                                 }
                                 Download.STATE_FAILED,
                                 Download.STATE_STOPPED,
