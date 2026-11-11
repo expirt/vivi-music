@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.vivi.constants.AppleMusicLyricsBlurKey
+import com.music.vivi.constants.LyricsBlurScaleKey
 import com.music.vivi.lyrics.LyricsEntry
 import com.music.vivi.ui.screens.settings.LyricsPosition
 import com.music.vivi.utils.rememberPreference
@@ -81,6 +82,7 @@ fun ViviMusicLyricsLine(
     modifier: Modifier = Modifier
 ) {
     val (appleMusicLyricsBlur) = rememberPreference(AppleMusicLyricsBlurKey, true)
+    val (lyricsBlurScale) = rememberPreference(LyricsBlurScaleKey, 1.0f)
 
     // ── Sentence linger ────────────────────────────────────────────────────────
     // Keep the "active" state alive for 180 ms after the line deactivates so
@@ -96,17 +98,18 @@ fun ViviMusicLyricsLine(
     }
 
     // ── Blur ──────────────────────────────────────────────────────────────────
-    val targetBlur = if (!appleMusicLyricsBlur || !isAutoScrollActive || isActive || !isSynced || isSelectionModeActive) {
+    val targetBlur = if (!appleMusicLyricsBlur || !isAutoScrollActive || isActive || !isSynced || isSelectionModeActive || lyricsBlurScale <= 0.01f) {
         0f
     } else {
-        // Progressive blur: further away = more blur
-        when (distanceFromCurrent) {
-            1 -> 0f
-            2 -> 0f
-            3 -> 2f
-            4 -> 4f
-            else -> 6f
+        // Progressive blur: further away = more blur, scaled by user preference
+        val base = when (distanceFromCurrent) {
+            1 -> if (lyricsBlurScale >= 1.5f) (lyricsBlurScale - 1.5f) * 2f else 0f
+            2 -> if (lyricsBlurScale >= 1.2f) (lyricsBlurScale - 1.2f) * 3f else 0f
+            3 -> 2f * lyricsBlurScale
+            4 -> 4f * lyricsBlurScale
+            else -> 6f * lyricsBlurScale
         }
+        base
     }
 
     val animatedBlur by animateFloatAsState(

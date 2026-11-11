@@ -93,6 +93,11 @@ import com.music.vivi.constants.DynamicThemeKey
 import com.music.vivi.constants.PureBlackKey
 import com.music.vivi.constants.PureBlackMiniPlayerKey
 import com.music.vivi.constants.SelectedThemeColorKey
+import com.music.vivi.constants.SelectedFontTextColorKey
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.music.vivi.ui.theme.DefaultThemeColor
 import com.music.vivi.ui.theme.vivimusicTheme
 import com.music.vivi.utils.rememberEnumPreference
@@ -128,6 +133,26 @@ val PaletteColors = listOf(
     ThemePalette(R.string.palette_blue_grey, Color(0xFF546E7A)),
 )
 
+val FontTextPaletteColors = listOf(
+    ThemePalette(R.string.palette_default, Color.Transparent), // Default auto contrast
+    ThemePalette(R.string.palette_monochrome, Color(0xFFFFFFFF)), // Crisp White
+    ThemePalette(R.string.palette_grey, Color(0xFFE0E0E0)), // Light Grey
+    ThemePalette(R.string.palette_amber, Color(0xFFFFD54F)), // Golden Amber
+    ThemePalette(R.string.palette_yellow, Color(0xFFFFF176)), // Lemon Yellow
+    ThemePalette(R.string.palette_light_green, Color(0xFF81C784)), // Mint Green
+    ThemePalette(R.string.palette_teal, Color(0xFF4DB6AC)), // Soft Teal
+    ThemePalette(R.string.palette_cyan, Color(0xFF00E5FF)), // Vivid Cyan
+    ThemePalette(R.string.palette_sky_blue, Color(0xFF4FC3F7)), // Sky Blue
+    ThemePalette(R.string.palette_blue, Color(0xFF448AFF)), // Accent Blue
+    ThemePalette(R.string.palette_deep_purple, Color(0xFFB388FF)), // Lavender
+    ThemePalette(R.string.palette_purple, Color(0xFFE040FB)), // Neon Purple
+    ThemePalette(R.string.palette_rose, Color(0xFFFF4081)), // Rose Pink
+    ThemePalette(R.string.palette_crimson, Color(0xFFFF5252)), // Coral Red
+    ThemePalette(R.string.palette_orange, Color(0xFFFFAB40)), // Soft Orange
+    ThemePalette(R.string.palette_brown, Color(0xFFD7CCC8)), // Warm Ivory
+    ThemePalette(R.string.dark_theme, Color(0xFF1E1E1E)), // Dark Charcoal
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThemeSettings(
@@ -148,9 +173,14 @@ fun ThemeSettings(
         SelectedThemeColorKey,
         DefaultThemeColor.toArgb()
     )
+    val (selectedFontTextColorInt, onSelectedFontTextColorChange) = rememberPreference(
+        SelectedFontTextColorKey,
+        Color.Transparent.toArgb()
+    )
     val (_, onDynamicThemeChange) = rememberPreference(DynamicThemeKey, defaultValue = true)
 
     val selectedThemeColor = Color(selectedThemeColorInt)
+    val selectedFontTextColor = Color(selectedFontTextColorInt)
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -186,7 +216,9 @@ fun ThemeSettings(
                 pureBlack = pureBlack,
                 onPureBlackChange = onPureBlackChange,
                 selectedThemeColor = selectedThemeColor,
-                onSelectedThemeColorChange = handleColorSelection
+                onSelectedThemeColorChange = handleColorSelection,
+                selectedFontTextColor = selectedFontTextColor,
+                onSelectedFontTextColorChange = { onSelectedFontTextColorChange(it.toArgb()) }
             )
         } else {
             PortraitThemeLayout(
@@ -196,7 +228,9 @@ fun ThemeSettings(
                 pureBlack = pureBlack,
                 onPureBlackChange = onPureBlackChange,
                 selectedThemeColor = selectedThemeColor,
-                onSelectedThemeColorChange = handleColorSelection
+                onSelectedThemeColorChange = handleColorSelection,
+                selectedFontTextColor = selectedFontTextColor,
+                onSelectedFontTextColorChange = { onSelectedFontTextColorChange(it.toArgb()) }
             )
         }
     }
@@ -210,7 +244,9 @@ fun PortraitThemeLayout(
     pureBlack: Boolean,
     onPureBlackChange: (Boolean) -> Unit,
     selectedThemeColor: Color,
-    onSelectedThemeColorChange: (Color) -> Unit
+    onSelectedThemeColorChange: (Color) -> Unit,
+    selectedFontTextColor: Color,
+    onSelectedFontTextColorChange: (Color) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -228,7 +264,8 @@ fun PortraitThemeLayout(
                 .height(160.dp),
             darkMode = darkMode,
             pureBlack = pureBlack,
-            themeColor = selectedThemeColor
+            themeColor = selectedThemeColor,
+            fontTextColor = selectedFontTextColor
         )
 
         Spacer(modifier = Modifier.height(50.dp))
@@ -239,7 +276,9 @@ fun PortraitThemeLayout(
             pureBlack = pureBlack,
             onPureBlackChange = onPureBlackChange,
             selectedThemeColor = selectedThemeColor,
-            onSelectedThemeColorChange = onSelectedThemeColorChange
+            onSelectedThemeColorChange = onSelectedThemeColorChange,
+            selectedFontTextColor = selectedFontTextColor,
+            onSelectedFontTextColorChange = onSelectedFontTextColorChange
         )
 
         Spacer(modifier = Modifier.height(120.dp))
@@ -254,7 +293,9 @@ fun LandscapeThemeLayout(
     pureBlack: Boolean,
     onPureBlackChange: (Boolean) -> Unit,
     selectedThemeColor: Color,
-    onSelectedThemeColorChange: (Color) -> Unit
+    onSelectedThemeColorChange: (Color) -> Unit,
+    selectedFontTextColor: Color,
+    onSelectedFontTextColorChange: (Color) -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -275,7 +316,8 @@ fun LandscapeThemeLayout(
                     .height(140.dp),
                 darkMode = darkMode,
                 pureBlack = pureBlack,
-                themeColor = selectedThemeColor
+                themeColor = selectedThemeColor,
+                fontTextColor = selectedFontTextColor
             )
         }
 
@@ -292,7 +334,9 @@ fun LandscapeThemeLayout(
                 pureBlack = pureBlack,
                 onPureBlackChange = onPureBlackChange,
                 selectedThemeColor = selectedThemeColor,
-                onSelectedThemeColorChange = onSelectedThemeColorChange
+                onSelectedThemeColorChange = onSelectedThemeColorChange,
+                selectedFontTextColor = selectedFontTextColor,
+                onSelectedFontTextColorChange = onSelectedFontTextColorChange
             )
 
             Spacer(modifier = Modifier.height(80.dp))
@@ -308,7 +352,9 @@ fun ThemeControls(
     pureBlack: Boolean,
     onPureBlackChange: (Boolean) -> Unit,
     selectedThemeColor: Color,
-    onSelectedThemeColorChange: (Color) -> Unit
+    onSelectedThemeColorChange: (Color) -> Unit,
+    selectedFontTextColor: Color,
+    onSelectedFontTextColorChange: (Color) -> Unit
 ) {
     val (dynamicTheme, onDynamicThemeChange) = rememberPreference(DynamicThemeKey, defaultValue = true)
     val isUsingCustomColor = selectedThemeColor != DefaultThemeColor
@@ -365,7 +411,7 @@ fun ThemeControls(
                 add(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.palette),
-                        title = { Text(stringResource(R.string.color_palette)) },
+                        title = { Text(stringResource(R.string.theme_accent_color)) },
                         descriptionBelow = true,
                         description = {
                             LazyRow(
@@ -389,6 +435,34 @@ fun ThemeControls(
                                         onClick = { 
                                             val colorToSave = if (isDynamicPalette) DefaultThemeColor else palette.seedColor
                                             onSelectedThemeColorChange(colorToSave) 
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    )
+                )
+
+                add(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.alphabet_cyrillic),
+                        title = { Text(stringResource(R.string.font_text_color)) },
+                        descriptionBelow = true,
+                        description = {
+                            LazyRow(
+                                modifier = Modifier
+                                    .padding(top = 8.dp, bottom = 4.dp)
+                                    .height(72.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                                contentPadding = PaddingValues(horizontal = 4.dp)
+                            ) {
+                                items(FontTextPaletteColors) { palette ->
+                                    val isSelected = selectedFontTextColor == palette.seedColor
+                                    FontTextPaletteItem(
+                                        palette = palette,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            onSelectedFontTextColorChange(palette.seedColor)
                                         }
                                     )
                                 }
@@ -753,11 +827,121 @@ fun PaletteItem(
 }
 
 @Composable
+fun FontTextPaletteItem(
+    palette: ThemePalette,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (isSelected) 1.06f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "fontPaletteScale"
+    )
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isDefault = palette.seedColor == Color.Transparent
+
+    Box(
+        modifier = Modifier
+            .size(72.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (isSelected) {
+                    MaterialTheme.colorScheme.surfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isDefault) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = "Aa",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.palette_default),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 10.sp
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(palette.seedColor)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Aa",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (palette.seedColor.luminance() > 0.5f) Color.Black else Color.White
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isSelected,
+            modifier = Modifier.align(Alignment.Center),
+            enter = fadeIn() + scaleIn(
+                initialScale = 0.4f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            ),
+            exit = fadeOut() + scaleOut(
+                targetScale = 0.4f,
+                animationSpec = tween(150)
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.check),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun ThemePreviewCard(
     modifier: Modifier = Modifier,
     darkMode: DarkMode,
     pureBlack: Boolean,
-    themeColor: Color
+    themeColor: Color,
+    fontTextColor: Color = Color.Transparent
 ) {
     val isSystemDark = isSystemInDarkTheme()
     val useDark = when (darkMode) {
@@ -769,7 +953,8 @@ fun ThemePreviewCard(
     vivimusicTheme(
         darkTheme = useDark,
         pureBlack = pureBlack,
-        themeColor = themeColor
+        themeColor = themeColor,
+        fontTextColor = fontTextColor
     ) {
         Card(
             modifier = modifier,
@@ -786,27 +971,44 @@ fun ThemePreviewCard(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Top bar mockup
+                // Top bar mockup showing font text color preview
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Title bar pill
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(14.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Vivi Music Sample Track",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (fontTextColor != Color.Transparent) fontTextColor else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Font Text Color • Synced Lyrics",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (fontTextColor != Color.Transparent) fontTextColor.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
                     // Action dot
                     Box(
                         modifier = Modifier
                             .size(28.dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape)
-                    )
+                            .background(MaterialTheme.colorScheme.primary, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.play),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
 
                 // Color swatch row — primary, secondary, tertiary, primaryContainer

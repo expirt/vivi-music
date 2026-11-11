@@ -473,4 +473,16 @@
     <string name="export_downloads_to_music">Export downloaded songs to Music folder</string>
     <string name="export_downloads_to_music_desc">Copy all existing downloaded songs to /storage/emulated/0/Music/</string>
     <string name="exported_downloads_success">Successfully exported %d songs to Music folder</string>
+
+    <!-- Lyrics Blur Intensity -->
+    <string name="lyrics_blur_intensity">Lyrics blur intensity</string>
+    <string name="lyrics_blur_intensity_desc">Adjust the blur level for lines above and below the active lyrics</string>
+    <string name="blur_normal">Normal (1.0x)</string>
+    <string name="blur_off">Off (0.0x)</string>
+
+    <!-- Font Text Color -->
+    <string name="theme_accent_color">Theme Color</string>
+    <string name="font_text_color">Font Text Color</string>
+    <string name="font_text_color_desc">Choose a separate color for font typography and lyrics text</string>
+    <string name="palette_default">Default</string>
 </resources>

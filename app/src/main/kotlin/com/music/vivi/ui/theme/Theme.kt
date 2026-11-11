@@ -37,6 +37,8 @@ import androidx.compose.ui.text.font.FontFamily
 import android.graphics.Typeface as AndroidTypeface
 import androidx.compose.ui.text.font.Typeface as ComposeTypeface
 
+import com.music.vivi.constants.SelectedFontTextColorKey
+
 val DefaultThemeColor = Color(0xFFED5564)
 
 @Composable
@@ -44,11 +46,19 @@ fun vivimusicTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     pureBlack: Boolean = false,
     themeColor: Color = DefaultThemeColor,
+    fontTextColor: Color = Color.Transparent,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val selectedFontValue by rememberPreference(SelectedFontKey, AppFont.SYSTEM.value)
     val customFontPath by rememberPreference(CustomFontPathKey, "")
+    val selectedFontTextColorInt by rememberPreference(SelectedFontTextColorKey, Color.Transparent.toArgb())
+
+    val effectiveFontTextColor = if (fontTextColor != Color.Transparent) {
+        fontTextColor
+    } else {
+        Color(selectedFontTextColorInt)
+    }
 
     val brandFont = remember(selectedFontValue, customFontPath) {
         when (AppFont.fromValue(selectedFontValue)) {
@@ -72,10 +82,9 @@ fun vivimusicTheme(
         }
     }
 
-        val typography = remember(brandFont) {
+    val typography = remember(brandFont) {
         getTypography(brandFont = brandFont, plainFont = brandFont)
     }
-
 
     // Determine if system dynamic colors should be used (Android S+ and default theme color)
     val useSystemDynamicColor = (themeColor == DefaultThemeColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
@@ -94,12 +103,21 @@ fun vivimusicTheme(
         )
     }
 
-    // Apply pureBlack modification if needed, similar to original logic
-    val colorScheme = remember(baseColorScheme, pureBlack, darkTheme) {
-        if (darkTheme && pureBlack) {
+    // Apply pureBlack and custom fontTextColor modifications
+    val colorScheme = remember(baseColorScheme, pureBlack, darkTheme, effectiveFontTextColor) {
+        val base = if (darkTheme && pureBlack) {
             baseColorScheme.pureBlack(true)
         } else {
             baseColorScheme
+        }
+        if (effectiveFontTextColor != Color.Transparent) {
+            base.copy(
+                onSurface = effectiveFontTextColor,
+                onSurfaceVariant = effectiveFontTextColor.copy(alpha = 0.75f),
+                onBackground = effectiveFontTextColor
+            )
+        } else {
+            base
         }
     }
 

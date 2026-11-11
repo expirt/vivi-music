@@ -80,6 +80,7 @@ import com.music.vivi.constants.ListenTogetherInTopBarKey
 import com.music.vivi.constants.LyricsAnimationStyle
 import com.music.vivi.constants.LyricsAnimationStyleKey
 import com.music.vivi.constants.LyricsStandardBlurKey
+import com.music.vivi.constants.LyricsBlurScaleKey
 import com.music.vivi.constants.LyricsTextPositionKey
 import com.music.vivi.constants.LyricsTextSizeKey
 import com.music.vivi.constants.PlayerBackgroundStyle
@@ -295,6 +296,7 @@ fun AppearanceSettings(
     val (lyricsGlowEffect, onLyricsGlowEffectChange) = rememberPreference(LyricsGlowEffectKey, defaultValue = false)
     val (appleMusicLyricsBlur, onAppleMusicLyricsBlurChange) = rememberPreference(AppleMusicLyricsBlurKey, defaultValue = true)
     val (lyricsStandardBlur, onLyricsStandardBlurChange) = rememberPreference(LyricsStandardBlurKey, defaultValue = false)
+    val (lyricsBlurScale, onLyricsBlurScaleChange) = rememberPreference(LyricsBlurScaleKey, defaultValue = 1.0f)
     val (swipeLyrics, onSwipeLyricsChange) = rememberPreference(SwipeLyricsKey, defaultValue = false)
     val (enableLyricsThumbnailPlayPause, onEnableLyricsThumbnailPlayPauseChange) = rememberPreference(EnableLyricsThumbnailPlayPauseKey, defaultValue = false)
 
@@ -500,6 +502,10 @@ fun AppearanceSettings(
         mutableStateOf(false)
     }
 
+    var showLyricsBlurDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
     if (showLyricsPositionDialog) {
         EnumDialog(
             onDismiss = { showLyricsPositionDialog = false },
@@ -669,6 +675,74 @@ fun AppearanceSettings(
                     onValueChange = { tempLineSpacing = it },
                     valueRange = 1.0f..4.0f,
                     steps = 59,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
+    if (showLyricsBlurDialog) {
+        var tempBlurScale by remember { mutableFloatStateOf(lyricsBlurScale) }
+
+        DefaultDialog(
+            onDismiss = {
+                tempBlurScale = lyricsBlurScale
+                showLyricsBlurDialog = false
+            },
+            buttons = {
+                TextButton(
+                    onClick = {
+                        tempBlurScale = 1.0f
+                    }
+                ) {
+                    Text(stringResource(R.string.reset))
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                TextButton(
+                    onClick = {
+                        tempBlurScale = lyricsBlurScale
+                        showLyricsBlurDialog = false
+                    }
+                ) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+                TextButton(
+                    onClick = {
+                        onLyricsBlurScaleChange(tempBlurScale)
+                        showLyricsBlurDialog = false
+                    }
+                ) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            }
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.lyrics_blur_intensity),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+
+                Text(
+                    text = when {
+                        tempBlurScale <= 0.01f -> stringResource(R.string.blur_off)
+                        tempBlurScale in 0.95f..1.05f -> stringResource(R.string.blur_normal)
+                        else -> "${String.format("%.1f", tempBlurScale)}x"
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+
+                Slider(
+                    value = tempBlurScale,
+                    onValueChange = { tempBlurScale = it },
+                    valueRange = 0f..2.5f,
+                    steps = 24,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -1798,6 +1872,36 @@ fun AppearanceSettings(
                             )
                         },
                         onClick = { onLyricsStandardBlurChange(!lyricsStandardBlur) }
+                    )
+                } else null,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.sliders),
+                        title = { Text(stringResource(R.string.lyrics_blur_intensity)) },
+                        description = {
+                            Column {
+                                Text(stringResource(R.string.lyrics_blur_intensity_desc))
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Slider(
+                                    value = lyricsBlurScale,
+                                    onValueChange = onLyricsBlurScaleChange,
+                                    valueRange = 0f..2.5f,
+                                    steps = 24
+                                )
+                            }
+                        },
+                        trailingContent = {
+                            Text(
+                                text = when {
+                                    lyricsBlurScale <= 0.01f -> stringResource(R.string.blur_off)
+                                    lyricsBlurScale in 0.95f..1.05f -> stringResource(R.string.blur_normal)
+                                    else -> "${String.format("%.1f", lyricsBlurScale)}x"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        onClick = { showLyricsBlurDialog = true }
                     )
                 } else null,
                 Material3SettingsItem(

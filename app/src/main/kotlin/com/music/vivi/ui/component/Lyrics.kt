@@ -152,6 +152,8 @@ import com.music.vivi.constants.LyricsRomanizeRussianKey
 import com.music.vivi.constants.LyricsRomanizeSerbianKey
 import com.music.vivi.constants.LyricsRomanizeUkrainianKey
 import com.music.vivi.constants.LyricsStandardBlurKey
+import com.music.vivi.constants.LyricsBlurScaleKey
+import com.music.vivi.constants.SelectedFontTextColorKey
 import com.music.vivi.constants.LyricsScrollKey
 import com.music.vivi.constants.LyricsTextPositionKey
 import com.music.vivi.constants.LyricsTextSizeKey
@@ -270,6 +272,9 @@ fun Lyrics(
     val lyricsTextSize by rememberPreference(LyricsTextSizeKey, 24f)
     val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.3f)
     val lyricsStandardBlur by rememberPreference(LyricsStandardBlurKey, false)
+    val lyricsBlurScale by rememberPreference(LyricsBlurScaleKey, 1.0f)
+    val customFontTextColorInt by rememberPreference(SelectedFontTextColorKey, Color.Transparent.toArgb())
+    val customFontTextColor = Color(customFontTextColorInt)
     
     val openRouterApiKey by rememberPreference(OpenRouterApiKey, "")
     val deeplApiKey by rememberPreference(DeeplApiKey, "")
@@ -543,16 +548,22 @@ fun Lyrics(
         }
     }
 
-    // Use Material 3 expressive accents and keep glow/text colors unified
-    val expressiveAccent = when (playerBackground) {
-        PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.primary
-        PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.GRADIENT, PlayerBackgroundStyle.GLOW_ANIMATED, PlayerBackgroundStyle.APPLE_MUSIC, PlayerBackgroundStyle.LIVE_MESH -> {
-            // For animated or processed backgrounds, always use light colors regardless of theme
-            Color.White
+    // Use Material 3 expressive accents and keep glow/text colors unified, respecting customFontTextColor
+    val expressiveAccent = if (customFontTextColor != Color.Transparent) {
+        customFontTextColor
+    } else {
+        when (playerBackground) {
+            PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.primary
+            PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.GRADIENT, PlayerBackgroundStyle.GLOW_ANIMATED, PlayerBackgroundStyle.APPLE_MUSIC, PlayerBackgroundStyle.LIVE_MESH -> {
+                // For animated or processed backgrounds, always use light colors regardless of theme
+                Color.White
+            }
         }
     }
     val textColor = expressiveAccent
-    val providerTextColor = if (playerBackground == PlayerBackgroundStyle.DEFAULT) {
+    val providerTextColor = if (customFontTextColor != Color.Transparent) {
+        customFontTextColor
+    } else if (playerBackground == PlayerBackgroundStyle.DEFAULT) {
         MaterialTheme.colorScheme.onSurface
     } else {
         Color.White
@@ -1743,17 +1754,18 @@ fun Lyrics(
 
                     // Progressive blur logic for Standard / non-word-by-word lyrics
                     // mirrored from Apple Music animation style for a premium feel
-                    val targetBlur = if (!lyricsStandardBlur || !isAutoScrollEnabled || (isSelectionModeActive && isSelected) || isActiveByIndex || isActiveByTime) {
+                    val targetBlur = if (!lyricsStandardBlur || !isAutoScrollEnabled || (isSelectionModeActive && isSelected) || isActiveByIndex || isActiveByTime || lyricsBlurScale <= 0.01f) {
                         0f
                     } else {
                         val distance = kotlin.math.abs(index - (if (displayedCurrentLineIndex >= 0) displayedCurrentLineIndex else currentLineIndex))
-                        when (distance) {
-                            1 -> 0f
-                            2 -> 0f
-                            3 -> 2f
-                            4 -> 4f
-                            else -> 6f
+                        val base = when (distance) {
+                            1 -> if (lyricsBlurScale >= 1.5f) (lyricsBlurScale - 1.5f) * 2f else 0f
+                            2 -> if (lyricsBlurScale >= 1.2f) (lyricsBlurScale - 1.2f) * 3f else 0f
+                            3 -> 2f * lyricsBlurScale
+                            4 -> 4f * lyricsBlurScale
+                            else -> 6f * lyricsBlurScale
                         }
+                        base
                     }
 
                     val blurRadius by animateFloatAsState(
