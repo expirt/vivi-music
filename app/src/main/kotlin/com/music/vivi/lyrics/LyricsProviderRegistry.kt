@@ -14,18 +14,20 @@ import com.music.vivi.constants.PreferredLyricsProvider
  */
 object LyricsProviderRegistry {
     private val providerMap = mapOf(
-        "YouLyPlus"       to YouLyPlusLyricsProvider,
-        "Paxsenix"        to PaxSenixLyricsProvider,
-        "BetterLyrics"    to BetterLyricsProvider,
-        "Musixmatch"      to MusixmatchLyricsProvider,
+        "LrcRed"          to LrcRedLyricsProvider,
+        "LrcCx"           to LrcCxLyricsProvider,
         "LrcLib"          to LrcLibLyricsProvider,
+        "BetterLyrics"    to BetterLyricsProvider,
         "Kugou"           to KuGouLyricsProvider,
         "Unison"          to UnisonLyricsProvider,
         "BiniLyrics"      to BiniLyricsProvider,
         "Spotify"         to SpotifyLyricsProvider,
-        "LrcRed"          to LrcRedLyricsProvider,
+        "Paxsenix"        to PaxSenixLyricsProvider,
+        "BetterLyricsPortato" to BetterLyricsPortatoLyricsProvider,
         "YouTubeSubtitle" to YouTubeSubtitleLyricsProvider,
         "YouTubeMusic"    to YouTubeLyricsProvider,
+        "Genius"          to GeniusLyricsProvider,
+        "YouLyPlus"       to YouLyPlusLyricsProvider,
     )
 
     val providerNames = providerMap.keys.toList()
@@ -41,18 +43,20 @@ object LyricsProviderRegistry {
         providers.filter { it in providerNames }.joinToString(",")
 
     fun getDefaultProviderOrder(): List<String> = listOf(
-        "Musixmatch",
-        "YouLyPlus",
-        "Paxsenix",
-        "BetterLyrics",
+        "LrcRed",
+        "LrcCx",
         "LrcLib",
+        "BetterLyrics",
         "Kugou",
         "Unison",
         "BiniLyrics",
         "Spotify",
-        "LrcRed",
+        "Paxsenix",
+        "BetterLyricsPortato",
         "YouTubeSubtitle",
         "YouTubeMusic",
+        "Genius",
+        "YouLyPlus",
     )
 
     fun getOrderedProviders(orderString: String): List<LyricsProvider> =
@@ -63,7 +67,6 @@ object LyricsProviderRegistry {
         PreferredLyricsProvider.LRCLIB           -> "LrcLib"
         PreferredLyricsProvider.KUGOU            -> "Kugou"
         PreferredLyricsProvider.BETTER_LYRICS    -> "BetterLyrics"
-        PreferredLyricsProvider.MUSIXMATCH       -> "Musixmatch"
         PreferredLyricsProvider.YOULYPLUS        -> "YouLyPlus"
         PreferredLyricsProvider.PAXSENIX         -> "Paxsenix"
         PreferredLyricsProvider.UNISON           -> "Unison"
@@ -79,15 +82,17 @@ object LyricsProviderRegistry {
         "YouLyPlus"       -> "YouLyPlus"
         "Paxsenix"        -> "PaxSenix"
         "BetterLyrics"    -> "Better Lyrics"
-        "Musixmatch"      -> "Musixmatch"
         "LrcLib"          -> "LrcLib"
         "Kugou"           -> "KuGou"
         "Unison"          -> "Unison"
         "BiniLyrics"      -> "Bini Lyrics"
         "Spotify"         -> "Spotify"
         "LrcRed"          -> "lrc.red"
+        "LrcCx"           -> "LrcAPI"
         "YouTubeSubtitle" -> "YouTube Subtitle"
         "YouTubeMusic"    -> "YouTube Music"
+        "BetterLyricsPortato" -> "Better Lyrics (Portato)"
+        "Genius"          -> "Genius"
         else              -> name
     }
 }

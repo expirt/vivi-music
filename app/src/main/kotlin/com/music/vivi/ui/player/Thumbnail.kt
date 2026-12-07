@@ -23,15 +23,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -98,6 +101,7 @@ import com.music.vivi.constants.PlayerThumbnailShadowElevationKey
 import com.music.vivi.constants.PlayerBackgroundStyle
 import com.music.vivi.constants.PlayerBackgroundStyleKey
 import com.music.vivi.constants.PlayerHorizontalPadding
+import com.music.vivi.constants.UseNewPlayerDesignKey
 import com.music.vivi.constants.RotatingThumbnailKey
 import com.music.vivi.constants.SeekExtraSeconds
 import com.music.vivi.constants.SwipeThumbnailKey
@@ -107,14 +111,18 @@ import com.music.vivi.listentogether.RoomRole
 import com.music.vivi.ui.component.CastButton
 import com.music.vivi.utils.rememberEnumPreference
 import com.music.vivi.constants.CanvasLoadOnlyWifiKey
+import com.music.vivi.constants.MaxMotionArtworkCacheSizeKey
 import com.music.vivi.constants.MotionartworkSource
 import com.music.vivi.constants.MotionartworkSourceKey
 import com.music.vivi.constants.CanvasThumbnailAnimationKey
 import com.music.vivi.Motionartwork.tidal.TidalMotionartworkProvider
 import com.music.vivi.Motionartwork.Motionartwork
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import com.music.vivi.Motionartwork.normalizeForComparison
 import com.music.vivi.extensions.metadata
 import com.music.vivi.ui.utils.resize
+import com.music.vivi.ui.utils.isLetterboxedYtThumbnail
 import com.music.vivi.utils.rememberPreference
 import com.music.vivi.utils.isWifiConnected
 import kotlinx.coroutines.Dispatchers
@@ -122,6 +130,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import com.music.vivi.Motionartwork.apple.AppleMusicMotionartworkProvider
 import com.music.vivi.Motionartwork.vivimusic.ViviMusicMotionartworkProvider
+import android.content.Context
+import com.music.vivi.playback.PlayerConnection
 import timber.log.Timber
 import java.util.Locale
 
@@ -163,7 +173,7 @@ private fun calculateThumbnailDimensions(
     val effectiveSize = if (isLandscape) {
         minOf(containerWidth, containerHeight) - (horizontalPadding * 2)
     } else {
-        containerWidth - (horizontalPadding * 2)
+        minOf(containerWidth - (horizontalPadding * 2), containerHeight - 16.dp).coerceAtLeast(120.dp)
     }
     return ThumbnailDimensions(
         itemWidth = containerWidth,
@@ -234,33 +244,67 @@ private fun getTextColor(playerBackground: PlayerBackgroundStyle): Color {
 
 object MotionartworkPlaybackCache {
     private const val defaultMaxSize = 256
+    private const val PREFS_NAME = "motion_artwork_map"
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val map = LinkedHashMap<String, Motionartwork>(defaultMaxSize, 0.75f, true)
     @Volatile private var maxSize = defaultMaxSize
 
     @Synchronized
-    fun get(mediaId: String): Motionartwork? {
+    fun get(mediaId: String, context: android.content.Context? = null): Motionartwork? {
         if (maxSize <= 0) return null
-        return map[mediaId]
+        map[mediaId]?.let { return it }
+        if (context == null || mediaId.isBlank()) return null
+        val raw = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .getString(mediaId, null) ?: return null
+        return try {
+            json.decodeFromString<Motionartwork>(raw).also { putInMemory(mediaId, it) }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     @Synchronized
-    fun put(mediaId: String, artwork: Motionartwork) {
+    private fun putInMemory(mediaId: String, artwork: Motionartwork) {
         val limit = maxSize
-        if (limit <= 0) return
-        if (mediaId.isBlank()) return
+        if (limit <= 0 || mediaId.isBlank()) return
         map[mediaId] = artwork
         while (map.size > limit) {
             val it = map.entries.iterator()
             if (it.hasNext()) {
                 it.next()
                 it.remove()
+            } else {
+                break
             }
         }
     }
 
     @Synchronized
-    fun clear() {
+    fun put(
+        mediaId: String,
+        artwork: Motionartwork,
+        context: android.content.Context? = null,
+        persist: Boolean = true,
+    ) {
+        putInMemory(mediaId, artwork)
+        if (context != null && persist && mediaId.isNotBlank() && maxSize > 0) {
+            try {
+                context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(mediaId, json.encodeToString(artwork))
+                    .apply()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    @Synchronized
+    fun clear(context: android.content.Context? = null) {
         map.clear()
+        context?.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            ?.edit()
+            ?.clear()
+            ?.apply()
     }
 
     @Synchronized
@@ -282,7 +326,7 @@ object MotionartworkPlaybackCache {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun Thumbnail(
     sliderPositionProvider: () -> Long?,
@@ -304,6 +348,7 @@ fun Thumbnail(
 
     // Preferences - computed once
     // Disable swipe for Listen Together guests
+    val (useNewPlayerDesign) = rememberPreference(UseNewPlayerDesignKey, false)
     val swipeThumbnailPref by rememberPreference(SwipeThumbnailKey, true)
     val swipeThumbnail = swipeThumbnailPref && !isListenTogetherGuest
     val hidePlayerThumbnail by rememberPreference(HidePlayerThumbnailKey, false)
@@ -432,15 +477,15 @@ fun Thumbnail(
             exit = fadeOut(),
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (!isLandscape) Modifier.statusBarsPadding() else Modifier),
+                .then(if (!isLandscape && useNewPlayerDesign) Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility) else Modifier),
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = if (isLandscape) Arrangement.Center else Arrangement.Top
             ) {
-                // Now Playing header - hide in landscape mode
-                if (!isLandscape) {
+                // Now Playing header - hide in landscape mode and in old player
+                if (!isLandscape && useNewPlayerDesign) {
                     ThumbnailHeader(
                         queueTitle = queueTitle,
                         albumTitle = mediaMetadata?.album?.title,
@@ -511,7 +556,8 @@ fun Thumbnail(
                                 isListenTogetherGuest = isListenTogetherGuest,
                                 currentMediaId = mediaMetadata?.id,
                                 currentMediaThumbnail = mediaMetadata?.thumbnailUrl,
-                                playerBackground = playerBackground
+                                playerBackground = playerBackground,
+                                useNewPlayerDesign = useNewPlayerDesign
                             )
                         }
                     }
@@ -617,16 +663,18 @@ private fun ThumbnailItem(
     textBackgroundColor: Color,
     layoutDirection: LayoutDirection,
     onSeek: (String, Boolean) -> Unit,
-    playerConnection: com.music.vivi.playback.PlayerConnection,
-    context: android.content.Context,
+    playerConnection: PlayerConnection,
+    context: Context,
     isLandscape: Boolean = false,
     isListenTogetherGuest: Boolean = false,
     currentMediaId: String? = null,
     currentMediaThumbnail: String? = null,
     playerBackground: PlayerBackgroundStyle = PlayerBackgroundStyle.DEFAULT,
+    useNewPlayerDesign: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val rotatingThumbnail by rememberPreference(RotatingThumbnailKey, defaultValue = false)
+    val rotatingThumbnailPref by rememberPreference(RotatingThumbnailKey, defaultValue = false)
+    val rotatingThumbnail = useNewPlayerDesign && rotatingThumbnailPref
     val showPlayerThumbnailShadow by rememberPreference(ShowPlayerThumbnailShadowKey, defaultValue = false)
     val playerThumbnailShadowElevation by rememberPreference(PlayerThumbnailShadowElevationKey, defaultValue = 8f)
     val isPlaying by playerConnection.isPlaying.collectAsState()
@@ -767,9 +815,10 @@ private fun ThumbnailItem(
                     if (country.length == 2) country.lowercase(Locale.ROOT) else "us"
                 }
 
+                val maxMotionArtworkCacheSize by rememberPreference(MaxMotionArtworkCacheSizeKey, defaultValue = 512)
                 LaunchedEffect(item.mediaId, albumTitle, motionartworkSource) {
                     val cacheKey = "${item.mediaId}:${motionartworkSource.name}"
-                    MotionartworkPlaybackCache.get(cacheKey)?.let { cached ->
+                    MotionartworkPlaybackCache.get(cacheKey, context)?.let { cached ->
                         canvasArtwork = cached
                         return@LaunchedEffect
                     }
@@ -871,7 +920,12 @@ private fun ThumbnailItem(
                     
                     canvasArtwork = validated
                     if (validated != null) {
-                        MotionartworkPlaybackCache.put("${item.mediaId}:${motionartworkSource.name}", validated)
+                        MotionartworkPlaybackCache.put(
+                            "${item.mediaId}:${motionartworkSource.name}",
+                            validated,
+                            context = context,
+                            persist = maxMotionArtworkCacheSize != 0,
+                        )
                     }
                     canvasFetchInFlight = false
                 }
@@ -930,8 +984,8 @@ private fun ThumbnailImage(
         var currentUrl by remember(artworkUri) {
             mutableStateOf(artworkUri)
         }
-        val isYtThumbnail = remember(currentUrl) {
-            currentUrl?.let { it.contains("ytimg") || it.contains("/vi/") || it.contains("youtube.com") } == true
+        val isYtLetterboxed = remember(currentUrl) {
+            isLetterboxedYtThumbnail(currentUrl)
         }
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
@@ -953,7 +1007,7 @@ private fun ThumbnailImage(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    if (cropArtwork && isYtThumbnail) {
+                    if (cropArtwork && isYtLetterboxed) {
                         scaleX = 4f / 3f
                         scaleY = 4f / 3f
                     }
@@ -989,7 +1043,7 @@ private fun SeekEffectOverlay(
  * Returns true only if ALL three pass. Any one failing returns false.
  */
 internal fun validateMotionartworkMatch(
-    artwork: com.music.vivi.Motionartwork.Motionartwork,
+    artwork: Motionartwork,
     requestedTitle: String,
     requestedArtist: String,
     requestedAlbum: String

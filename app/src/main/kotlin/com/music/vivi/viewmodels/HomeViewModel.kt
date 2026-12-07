@@ -42,6 +42,7 @@ import com.music.vivi.extensions.filterVideoSongs
 import com.music.vivi.extensions.toEnum
 import com.music.vivi.models.SimilarRecommendation
 import com.music.vivi.ui.screens.wrapped.WrappedAudioService
+import com.music.vivi.ui.screens.wrapped.WrappedConstants
 import com.music.vivi.ui.screens.wrapped.WrappedManager
 import com.music.vivi.utils.SyncUtils
 import com.music.vivi.utils.dataStore
@@ -67,6 +68,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
 import kotlin.random.Random
+import com.music.vivi.github.news.network.AnnouncementRepository
 import com.music.vivi.models.toMediaMetadata
 
 data class DailyDiscoverItem(
@@ -82,10 +84,12 @@ class HomeViewModel @Inject constructor(
     val syncUtils: SyncUtils,
     val wrappedManager: WrappedManager,
     private val wrappedAudioService: WrappedAudioService,
+    val announcementRepository: AnnouncementRepository,
 ) : ViewModel() {
     val isRefreshing = MutableStateFlow(false)
     val isLoading = MutableStateFlow(false)
     val isRandomizing = MutableStateFlow(false)
+    val announcement = announcementRepository.currentAnnouncement
 
     private val quickPicksEnum = context.dataStore.data.map {
         it[QuickPicksKey].toEnum(QuickPicks.QUICK_PICKS)
@@ -251,14 +255,16 @@ class HomeViewModel @Inject constructor(
 
     val showWrappedCard: StateFlow<Boolean> = context.dataStore.data.map { prefs ->
         val showWrappedPref = prefs[ShowWrappedCardKey] ?: false
-        val seen = prefs[WrappedSeenKey] ?: false
-        val isBeforeDate = LocalDate.now().isBefore(LocalDate.of(2026, 2, 1))
+        val seen = (prefs[WrappedSeenKey] ?: 0) >= WrappedConstants.YEAR
+        val isBeforeDate = LocalDate.now().isBefore(
+            LocalDate.of(WrappedConstants.YEAR + 1, 2, 1)
+        )
 
         isBeforeDate && (!seen || showWrappedPref)
     }.stateIn(viewModelScope, SharingStarted.Lazily, false)
 
     val wrappedSeen: StateFlow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[WrappedSeenKey] ?: false
+        (prefs[WrappedSeenKey] ?: 0) >= WrappedConstants.YEAR
     }.stateIn(viewModelScope, SharingStarted.Lazily, false)
 
     fun togglePin(item: YTItem) {
@@ -276,7 +282,7 @@ class HomeViewModel @Inject constructor(
     fun markWrappedAsSeen() {
         viewModelScope.launch(Dispatchers.IO) {
             context.dataStore.edit {
-                it[WrappedSeenKey] = true
+                it[WrappedSeenKey] = WrappedConstants.YEAR
             }
         }
     }
@@ -787,7 +793,7 @@ class HomeViewModel @Inject constructor(
                         var currentContinuation = initialPage.continuation
                         var fetchCount = 0
                         
-                        while (!hasQuickPicks && currentContinuation != null && fetchCount < 2) {
+                        while (currentContinuation != null && fetchCount < 2) {
                             val nextSectionsResponse = YouTube.home(currentContinuation).getOrNull() ?: break
                             
                             val nextCnrSection = nextSectionsResponse.sections.find { it.title.contains("cover", true) && it.title.contains("remix", true) }
@@ -965,9 +971,21 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             syncUtils.tryAutoSync()
         }
+        viewModelScope.launch(Dispatchers.IO) {
+            announcementRepository.refreshAnnouncement(context, force = true)
+        }
+    }
+
+    fun dismissAnnouncement(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            announcementRepository.dismissAnnouncement(context, id)
+        }
     }
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            announcementRepository.refreshAnnouncement(context)
+        }
 
         viewModelScope.launch(Dispatchers.IO) {
             android.util.Log.d("QP_TIMING", "init: ViewModel created — waiting for cookie")

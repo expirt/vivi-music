@@ -101,6 +101,7 @@ import androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING
 import androidx.media3.exoplayer.offline.Download.STATE_QUEUED
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.music.innertube.YouTube
 import com.music.innertube.models.AlbumItem
 import com.music.innertube.models.ArtistItem
@@ -130,6 +131,7 @@ import com.music.vivi.extensions.toMediaItem
 import com.music.vivi.models.MediaMetadata
 import com.music.vivi.playback.queues.LocalAlbumRadio
 import com.music.vivi.ui.utils.resize
+import com.music.vivi.ui.utils.isLetterboxedYtThumbnail
 import com.music.vivi.utils.joinByBullet
 import com.music.vivi.utils.makeTimeString
 import com.music.vivi.utils.rememberEnumPreference
@@ -674,8 +676,9 @@ fun SongGridItem(
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.secondary,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.basicMarquee()
         )
     },
     badges = badges,
@@ -877,9 +880,6 @@ fun AlbumGridItem(
         if (album.album.bookmarkedAt != null) {
             Icon.Favorite()
         }
-        if (album.album.explicit) {
-            Icon.Explicit()
-        }
         Icon.Download(downloadState)
     },
     isActive: Boolean = false,
@@ -887,22 +887,33 @@ fun AlbumGridItem(
     fillMaxWidth: Boolean = false,
 ) = GridItem(
     title = {
-        Text(
-            text = album.album.title,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.basicMarquee().fillMaxWidth()
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (album.album.explicit) {
+                Icon.Explicit()
+            }
+            Text(
+                text = album.album.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .basicMarquee()
+                    .weight(1f)
+            )
+        }
     },
     subtitle = {
         Text(
             text = album.artists.joinToString { it.name },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.secondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.basicMarquee()
         )
     },
     badges = badges,
@@ -1088,8 +1099,9 @@ fun PlaylistGridItem(
             text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.secondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.basicMarquee()
         )
     },
     badges = badges,
@@ -1337,8 +1349,9 @@ fun YouTubeGridItem(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.secondary,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.basicMarquee()
                 )
             }
         }
@@ -1539,8 +1552,8 @@ fun ItemThumbnail(
             .clip(shape)
     ) {
         if (albumIndex == null) {
-            val isYtThumbnail = remember(thumbnailUrl) {
-                thumbnailUrl?.let { it.contains("ytimg") || it.contains("/vi/") || it.contains("youtube.com") } == true
+            val isYtLetterboxed = remember(thumbnailUrl) {
+                isLetterboxedYtThumbnail(thumbnailUrl)
             }
             val targetWidth = remember(thumbnailRatio) {
                 if (thumbnailRatio > 1f) (544 * thumbnailRatio).toInt() else 544
@@ -1557,7 +1570,7 @@ fun ItemThumbnail(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        if (cropAlbumArt && isYtThumbnail && thumbnailRatio == 1f) {
+                        if (cropAlbumArt && isYtLetterboxed && thumbnailRatio == 1f) {
                             scaleX = 4f / 3f
                             scaleY = 4f / 3f
                         }
@@ -1631,8 +1644,8 @@ fun LocalThumbnail(
             .aspectRatio(thumbnailRatio)
             .clip(shape)
     ) {
-        val isYtThumbnail = remember(thumbnailUrl) {
-            thumbnailUrl?.let { it.contains("ytimg") || it.contains("/vi/") || it.contains("youtube.com") } == true
+        val isYtLetterboxed = remember(thumbnailUrl) {
+            isLetterboxedYtThumbnail(thumbnailUrl)
         }
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
@@ -1646,7 +1659,7 @@ fun LocalThumbnail(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    if (cropAlbumArt && isYtThumbnail) {
+                    if (cropAlbumArt && isYtLetterboxed) {
                         scaleX = 4f / 3f
                         scaleY = 4f / 3f
                     }
@@ -1752,8 +1765,8 @@ fun PlaylistThumbnail(
             placeHolder()
         }
         1 -> {
-            val isYtThumbnail = remember(thumbnails) {
-                thumbnails.firstOrNull()?.let { it.contains("ytimg") || it.contains("/vi/") || it.contains("youtube.com") } == true
+            val isYtLetterboxed = remember(thumbnails) {
+                isLetterboxedYtThumbnail(thumbnails.firstOrNull())
             }
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
@@ -1771,7 +1784,7 @@ fun PlaylistThumbnail(
                     .size(size)
                     .clip(shape)
                     .graphicsLayer {
-                        if (cropAlbumArt && isYtThumbnail) {
+                        if (cropAlbumArt && isYtLetterboxed) {
                             scaleX = 4f / 3f
                             scaleY = 4f / 3f
                         }
@@ -2062,3 +2075,65 @@ object Icon {
         )
     }
 }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveBox(
+    title: String,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    accentShapeColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    shape: Shape = MaterialShapes.Cookie9Sided.toShape(),
+    cornerRadius: Dp = 8.dp,
+    imageModel: Any? = null,
+) {
+    Box(
+        modifier = modifier
+            .height(80.dp)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(containerColor)
+            .clickable(onClick = onClick)
+    ) {
+        // Decorative expressive shape positioned at bottom-right
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 12.dp, y = 12.dp)
+                .size(76.dp)
+                .clip(shape)
+                .background(accentShapeColor)
+        ) {
+            if (imageModel != null) {
+                val model = if (imageModel is String) imageModel.resize(160, 160) else imageModel
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(model)
+                        .crossfade(true)
+                        .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                        .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                        .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
+                        .build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // Title text
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 16.dp, end = 56.dp)
+        )
+    }
+}
+

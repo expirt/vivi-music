@@ -6,20 +6,19 @@
 package com.music.vivi.lyrics
 
 import android.text.format.DateUtils
-import com.atilika.kuromoji.ipadic.Tokenizer
-import com.github.promeg.pinyinhelper.Pinyin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Suppress("RegExpRedundantEscape")
 object LyricsUtils {
-    val LINE_REGEX = "((\\[\\d\\d:\\d\\d\\.\\d{2,3}\\] ?)+)(.+)".toRegex()
-    val TIME_REGEX = "\\[(\\d\\d):(\\d\\d)\\.(\\d{2,3})\\]".toRegex()
+    val LINE_REGEX = "((\\[\\d{1,2}:\\d\\d\\.\\d{2,3}\\] ?)+)(.*?)".toRegex()
+    val TIME_REGEX = "\\[(\\d{1,2}):(\\d\\d)\\.(\\d{2,3})\\]".toRegex()
     
     // Regex for rich sync format: [MM:SS.mm]<MM:SS.mm> word <MM:SS.mm> word ...
-    private val RICH_SYNC_LINE_REGEX = "\\[(\\d{1,2}):(\\d{2})\\.(\\d{2,3})\\](.+)".toRegex()
+    private val RICH_SYNC_LINE_REGEX = "\\[(\\d{1,2}):(\\d{2})\\.(\\d{2,3})\\](.*?)".toRegex()
     private val RICH_SYNC_WORD_REGEX = "<(\\d{1,2}):(\\d{2})\\.(\\d{2,3})>\\s*([^<]+)".toRegex()
+    private val TRAILING_TIMESTAMP_REGEX = "<(\\d{1,2}):(\\d{2})\\.(\\d{2,3})>\\s*$".toRegex()
     
     // Regex for agent and background markers
     private val AGENT_REGEX = "\\{agent:([^}]+)\\}".toRegex()
@@ -315,11 +314,6 @@ object LyricsUtils {
         "Ѓ", "ѓ", "Ѕ", "ѕ", "Ќ", "ќ"
     )
 
-    // Lazy initialized Tokenizer
-    private val kuromojiTokenizer: Tokenizer by lazy {
-        Tokenizer()
-    }
-
     private val HEX_ENTITY_REGEX = "&#x([0-9a-fA-F]+);".toRegex()
     private val DEC_ENTITY_REGEX = "&#(\\d+);".toRegex()
 
@@ -353,6 +347,7 @@ object LyricsUtils {
 
         val unescapedLyrics = lyrics
             .trim()
+            .replace("\uFEFF", "")
             .removePrefix("\"")
             .removeSuffix("\"")
             .replace("\\\\", "\\")
@@ -402,6 +397,7 @@ object LyricsUtils {
         // Unescape JSON string if needed
         val unescapedLyrics = lyrics
             .trim()
+            .replace("\uFEFF", "")
             .removePrefix("\"")
             .removeSuffix("\"")
             .replace("\\\\", "\\")
@@ -507,13 +503,31 @@ object LyricsUtils {
                 val nextFractionPart = if (nextMatch.groupValues[3].length == 3) nextFraction / 1000.0 else nextFraction / 100.0
                 nextMinutes * 60.0 + nextSeconds + nextFractionPart
             } else {
-                // For last word, try to get next line's start time or add a default duration
-                val nextLineTime = getNextLineStartTime(currentIndex, allLines)
-                nextLineTime ?: (startTimeSeconds + 0.5) // Default 500ms duration for last word
+                val trailingTag = TRAILING_TIMESTAMP_REGEX.find(content)
+                val explicitEnd = trailingTag?.let { tMatch ->
+                    val m = tMatch.groupValues[1].toLongOrNull() ?: 0L
+                    val s = tMatch.groupValues[2].toLongOrNull() ?: 0L
+                    val f = tMatch.groupValues[3].toLongOrNull() ?: 0L
+                    val fPart = if (tMatch.groupValues[3].length == 3) f / 1000.0 else f / 100.0
+                    m * 60.0 + s + fPart
+                }
+
+                if (explicitEnd != null && explicitEnd > startTimeSeconds) {
+                    explicitEnd
+                } else {
+                    val nextLineTime = getNextLineStartTime(currentIndex, allLines)
+                    if (nextLineTime != null && (nextLineTime - startTimeSeconds) < 4.0) {
+                        nextLineTime
+                    } else {
+                        startTimeSeconds + (wordText.length * 0.15).coerceIn(0.6, 2.5)
+                    }
+                }
             }
             
             if (wordText.isNotBlank()) {
-                wordTimings.add(WordTimestamp(wordText, startTimeSeconds, endTimeSeconds))
+                // Clamp: ensure endTime is always at least 50ms after startTime (P1-7)
+                val clampedEnd = maxOf(startTimeSeconds + 0.05, endTimeSeconds)
+                wordTimings.add(WordTimestamp(wordText, startTimeSeconds, clampedEnd))
             }
         }
         
@@ -524,17 +538,17 @@ object LyricsUtils {
      * Get the start time of the next line for calculating the last word's end time
      */
     private fun getNextLineStartTime(currentIndex: Int, allLines: List<String>): Double? {
-        if (currentIndex + 1 >= allLines.size) return null
-        
-        val nextLine = allLines[currentIndex + 1].trim()
-        val matchResult = RICH_SYNC_LINE_REGEX.matchEntire(nextLine) ?: return null
-        
-        val minutes = matchResult.groupValues[1].toLongOrNull() ?: return null
-        val seconds = matchResult.groupValues[2].toLongOrNull() ?: return null
-        val fraction = matchResult.groupValues[3].toLongOrNull() ?: 0L
-        
-        val fractionPart = if (matchResult.groupValues[3].length == 3) fraction / 1000.0 else fraction / 100.0
-        return minutes * 60.0 + seconds + fractionPart
+        for (idx in (currentIndex + 1) until allLines.size) {
+            val nextLine = allLines[idx].trim()
+            if (nextLine.contains("{bg}")) continue
+            val matchResult = RICH_SYNC_LINE_REGEX.matchEntire(nextLine) ?: continue
+            val minutes = matchResult.groupValues[1].toLongOrNull() ?: continue
+            val seconds = matchResult.groupValues[2].toLongOrNull() ?: continue
+            val fraction = matchResult.groupValues[3].toLongOrNull() ?: 0L
+            val fractionPart = if (matchResult.groupValues[3].length == 3) fraction / 1000.0 else fraction / 100.0
+            return minutes * 60.0 + seconds + fractionPart
+        }
+        return null
     }
     
     /**
@@ -557,9 +571,16 @@ object LyricsUtils {
                     } else null
                     
                     if (wordTimestamps != null) {
-                        result.addAll(entries.map { entry ->
-                            LyricsEntry(entry.time, entry.text, wordTimestamps, agent = entry.agent, isBackground = entry.isBackground)
-                        })
+                        // Only attach word timings to the first occurrence (entries.size == 1).
+                        // Multi-timestamp lines (chorus repeats) must not share word timings
+                        // from the first occurrence — absolute times would be wrong for later ones.
+                        if (entries.size == 1) {
+                            result.addAll(entries.map { entry ->
+                                LyricsEntry(entry.time, entry.text, wordTimestamps, agent = entry.agent, isBackground = entry.isBackground)
+                            })
+                        } else {
+                            result.addAll(entries)
+                        }
                     } else {
                         result.addAll(entries)
                     }
@@ -610,7 +631,7 @@ object LyricsUtils {
             text = text.replaceFirst(BACKGROUND_REGEX, "")
         }
 
-        return timeMatchResults
+        val results = timeMatchResults
             .map { timeMatchResult ->
                 val min = timeMatchResult.groupValues[1].toLong()
                 val sec = timeMatchResult.groupValues[2].toLong()
@@ -620,8 +641,10 @@ object LyricsUtils {
                     mil *= 10
                 }
                 val time = min * DateUtils.MINUTE_IN_MILLIS + sec * DateUtils.SECOND_IN_MILLIS + mil
-                LyricsEntry(time, text, words, agent = agent, isBackground = isBackground)
+                // Allow empty text — blank timestamped lines mark instrumental gaps.
+                LyricsEntry(time, text.trim(), words, agent = agent, isBackground = isBackground)
             }.toList()
+        return results.takeIf { it.isNotEmpty() }
     }
 
     fun findCurrentLineIndex(
@@ -646,6 +669,9 @@ object LyricsUtils {
         for (index in lines.indices) {
             val line = lines[index]
             if (line.time > position) break // Past current position, stop early
+
+            // Skip the HEAD_LYRICS_ENTRY sentinel (time=0, empty text)
+            if (line.time == 0L && line.text.isEmpty()) continue
 
             // Determine this line's end time
             val lineEndMs: Long = if (!line.words.isNullOrEmpty()) {
@@ -716,23 +742,8 @@ object LyricsUtils {
         return romajiBuilder.toString().lowercase()
     }
 
-    suspend fun romanizeJapanese(text: String): String = withContext(Dispatchers.Default) {
-        val tokens = kuromojiTokenizer.tokenize(text)
-        val romanizedTokens = tokens.mapIndexed { index, token ->
-            val currentReading = if (token.reading.isNullOrEmpty() || token.reading == "*") {
-                token.surface
-            } else {
-                token.reading
-            }
-            val nextTokenReading = if (index + 1 < tokens.size) {
-                tokens[index + 1].reading?.takeIf { it.isNotEmpty() && it != "*" } ?: tokens[index + 1].surface
-            } else {
-                null
-            }
-            katakanaToRomaji(currentReading, nextTokenReading)
-        }
-        romanizedTokens.joinToString(" ")
-    }
+    suspend fun romanizeJapanese(text: String): String =
+        LyricsRomanizationHelper.romanizeText(text, languageHint = "ja")
 
     fun katakanaToRomaji(katakana: String?, nextKatakana: String? = null): String {
         if (katakana.isNullOrEmpty()) return ""
@@ -823,23 +834,8 @@ object LyricsUtils {
         romajaBuilder.toString()
     }
 
-    suspend fun romanizeChinese(text: String): String = withContext(Dispatchers.Default) {
-        if (text.isEmpty()) return@withContext ""
-        val builder = StringBuilder(text.length * 2)
-        for (ch in text) {
-            if (ch in '\u4E00'..'\u9FFF') {
-                val py = Pinyin.toPinyin(ch).lowercase(Locale.getDefault())
-                builder.append(py).append(' ')
-            } else {
-                builder.append(ch)
-            }
-        }
-        // Remove whitespaces before ASCII and CJK punctuations
-        builder.toString()
-            .replace(Regex("\\s+([,.!?;:])"), "$1")
-            .replace(Regex("\\s+([，。！？；：、（）《》〈〉【】『』「」])"), "$1")
-            .trim()
-    }
+    suspend fun romanizeChinese(text: String): String =
+        LyricsRomanizationHelper.romanizeText(text, languageHint = "zh-CN")
 
     suspend fun romanizeCyrillic(text: String): String? = withContext(Dispatchers.Default) {
         if (text.isEmpty()) return@withContext null

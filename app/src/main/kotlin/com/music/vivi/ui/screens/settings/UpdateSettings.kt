@@ -189,16 +189,12 @@ fun UpdateSettings(
                     }
                 ),
                 Material3SettingsItem(
-                    icon = painterResource(R.drawable.info),
-                    title = { Text(stringResource(R.string.app_version)) },
-                    trailingContent = { Text(BuildConfig.VERSION_NAME) }
-                ),
-                Material3SettingsItem(
-                    icon = painterResource(R.drawable.stockpot_flavour),
-                    title = { Text(stringResource(R.string.flavour)) },
-                    trailingContent = {
-                        val variant = if (BuildConfig.CAST_AVAILABLE) "GMS" else "FOSS"
-                        Text(variant)
+                    icon = painterResource(R.drawable.handyman),
+                    title = { Text(stringResource(R.string.repair_mode_title)) },
+                    searchKey = R.string.repair_mode_title,
+                    description = { Text(stringResource(R.string.setting_repair_desc)) },
+                    onClick = {
+                        navController.navigate("settings/repair")
                     }
                 )
             )
@@ -211,6 +207,7 @@ fun UpdateSettings(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.update),
                     title = { Text(stringResource(R.string.auto_update_check)) },
+                    searchKey = R.string.auto_update_check,
                     trailingContent = {
                         Switch(
                             checked = autoUpdateEnabled,
@@ -244,6 +241,7 @@ fun UpdateSettings(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.biotech),
                     title = { Text(stringResource(R.string.beta_updates)) },
+                    searchKey = R.string.beta_updates,
                     trailingContent = {
                         Switch(
                             checked = betaUpdatesEnabled,
@@ -270,6 +268,7 @@ fun UpdateSettings(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.notification),
                     title = { Text(stringResource(R.string.notification_settings)) },
+                    searchKey = R.string.notification_settings,
                     trailingContent = {
                         val status = if (isNotificationsActive) {
                             stringResource(R.string.enabled)
@@ -292,6 +291,7 @@ fun UpdateSettings(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.delete),
                     title = { Text(stringResource(R.string.clear_downloaded_updates)) },
+                    searchKey = R.string.clear_downloaded_updates,
                     description = if (apkCount > 0) {
                         {
                             Text(
@@ -334,14 +334,9 @@ fun UpdateSettings(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.history),
                     title = { Text(stringResource(R.string.changelog)) },
+                    searchKey = R.string.changelog,
                     description = { Text(stringResource(R.string.view_version_history)) },
                     onClick = { navController.navigate("settings/changelog") }
-                ),
-                Material3SettingsItem(
-                    icon = painterResource(R.drawable.commit),
-                    title = { Text(stringResource(R.string.commits)) },
-                    description = { Text(stringResource(R.string.view_commit_history)) },
-                    onClick = { navController.navigate("settings/commits") }
                 )
             )
         )

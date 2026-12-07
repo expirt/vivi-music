@@ -13,7 +13,10 @@ import androidx.media3.common.Player.REPEAT_MODE_OFF
 import androidx.media3.common.Player.REPEAT_MODE_ONE
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import com.music.vivi.models.MediaMetadata
+import timber.log.Timber
 import java.util.ArrayDeque
 
 fun Player.togglePlayPause() {
@@ -107,6 +110,47 @@ fun Player.findNextMediaItemById(mediaId: String): MediaItem? {
         }
     }
     return null
+}
+
+fun Player.findWindowIndexByUid(uid: Any): Int {
+    val window = Timeline.Window()
+    return (0 until currentTimeline.windowCount).firstOrNull {
+        currentTimeline.getWindow(it, window).uid == uid
+    } ?: -1
+}
+
+fun Player.removeWindow(window: Timeline.Window) {
+    if (!availableCommands.contains(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return
+    val index = findWindowIndexByUid(window.uid)
+    if (index in 0 until mediaItemCount) {
+        removeMediaItem(index)
+    }
+}
+
+fun Player.removeWindows(windows: Collection<Timeline.Window>) {
+    if (!availableCommands.contains(Player.COMMAND_CHANGE_MEDIA_ITEMS) || windows.isEmpty()) return
+    val targetUids = windows.map { it.uid }.toSet()
+    val window = Timeline.Window()
+    (0 until currentTimeline.windowCount)
+        .filter { currentTimeline.getWindow(it, window).uid in targetUids }
+        .sortedDescending()
+        .forEach { removeMediaItem(it) }
+}
+
+/** Restores a removed [mediaItem] at its previous queue position, preserving shuffle order when active. */
+fun Player.restoreMediaItem(mediaItem: MediaItem, displayIndex: Int, timelineIndex: Int) {
+    if (!availableCommands.contains(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return
+    if (shuffleModeEnabled && this is ExoPlayer) {
+        val currentOrder = getQueueWindows().map { it.firstPeriodIndex }.toMutableList()
+        addMediaItem(mediaItem)
+        val newTimelineIndex = (mediaItemCount - 1).coerceAtLeast(0)
+        currentOrder.add(displayIndex.coerceIn(0, currentOrder.size), newTimelineIndex)
+        setShuffleOrder(DefaultShuffleOrder(currentOrder.toIntArray(), System.currentTimeMillis()))
+    } else {
+        addMediaItem(mediaItem)
+        val fromIndex = (mediaItemCount - 1).coerceAtLeast(0)
+        moveMediaItem(fromIndex, timelineIndex.coerceIn(0, fromIndex))
+    }
 }
 
 fun Player.setOffloadEnabled(enabled: Boolean) {

@@ -27,6 +27,7 @@ import android.net.ConnectivityManager
 import android.os.Binder
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import androidx.datastore.preferences.core.edit
@@ -92,6 +93,8 @@ import com.music.vivi.R
 import com.music.vivi.constants.AudioNormalizationKey
 import com.music.vivi.constants.AudioOffload
 import com.music.vivi.constants.AudioTrackPlaybackParamsKey
+import com.music.vivi.constants.PlaybackPitchKey
+import com.music.vivi.constants.PlaybackTempoKey
 import com.music.vivi.constants.AudioQualityKey
 import com.music.vivi.constants.AutoDownloadOnLikeKey
 import com.music.vivi.constants.AutoLoadMoreKey
@@ -123,6 +126,7 @@ import com.music.vivi.constants.HideVideoSongsKey
 import com.music.vivi.constants.HistoryDuration
 import com.music.vivi.constants.LastFMSessionKey
 import com.music.vivi.constants.LastFMUseNowPlaying
+import com.music.vivi.constants.StopMusicOnTaskClearKey
 import com.music.vivi.constants.MediaSessionConstants.CommandToggleLike
 import com.music.vivi.constants.MediaSessionConstants.CommandToggleRepeatMode
 import com.music.vivi.constants.MediaSessionConstants.CommandToggleShuffle
@@ -169,6 +173,7 @@ import com.music.vivi.db.entities.LyricsEntity
 import com.music.vivi.db.entities.RelatedSongMap
 import com.music.vivi.db.entities.Song
 import com.music.vivi.di.DownloadCache
+import com.music.vivi.di.MotionArtworkCache
 import com.music.vivi.di.PlayerCache
 import com.music.vivi.di.SpotifyCanvasCache
 import com.music.vivi.eq.EqualizerService
@@ -243,6 +248,7 @@ import java.io.ObjectOutputStream
 import java.time.LocalDateTime
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
+import kotlin.math.pow
 import kotlin.time.Duration.Companion.seconds
 
 private const val INSTANT_SILENCE_SKIP_STEP_MS = 15_000L
@@ -289,6 +295,7 @@ class MusicService :
     private var isPausedByVolumeMute = false
     var preferredDeviceId: Int? = null //added for audio device switching
         private set//improvement
+    val preferredDeviceIdFlow = MutableStateFlow<Int?>(null)
 
     private var crossfadeEnabled = false
     private var crossfadeDuration = 6000f
@@ -384,6 +391,7 @@ class MusicService :
             val deviceInfo = devices.find { it.id == deviceId }
             player.setPreferredAudioDevice(deviceInfo)
             preferredDeviceId = deviceId
+            preferredDeviceIdFlow.value = deviceId
         }
     }
 //
@@ -401,6 +409,10 @@ class MusicService :
     @Inject
     @SpotifyCanvasCache
     lateinit var spotifyCanvasCache: SimpleCache
+
+    @Inject
+    @MotionArtworkCache
+    lateinit var motionArtworkCache: SimpleCache
 
     lateinit var player: ExoPlayer
         private set
@@ -465,6 +477,7 @@ class MusicService :
     private var silenceSkipJob: Job? = null
     /** Background job that pre-resolves the next track's stream URL into [songUrlCache]. */
     private var prefetchJob: Job? = null
+    private var duckRestoreJob: Job? = null
 
     private data class CachedStream(
         val url: String,
@@ -511,6 +524,14 @@ class MusicService :
     // Track failed songs to prevent infinite retry loops
     private val recentlyFailedSongs = mutableSetOf<String>()
     private var failedSongsClearJob: Job? = null
+
+    fun clearStreamCache() {
+        synchronized(songUrlCache) {
+            songUrlCache.clear()
+        }
+        recentlyFailedSongs.clear()
+        currentMediaIdRetryCount.clear()
+    }
 
     // Google Cast support
     var castConnectionHandler: CastConnectionHandler? = null
@@ -1061,7 +1082,7 @@ class MusicService :
             }
 
         dataStore.data
-            .map { it[DiscordTokenKey] to (it[EnableDiscordRPCKey] ?: true) }
+            .map { (it[DiscordTokenKey] ?: "") to (it[EnableDiscordRPCKey] ?: true) }
             .debounce(300)
             .distinctUntilChanged()
             .collect(scope) { (key, enabled) ->
@@ -1069,7 +1090,7 @@ class MusicService :
                     discordRpc?.closeRPC()
                 }
                 discordRpc = null
-                if (key != null && enabled) {
+                if (key.isNotEmpty() && enabled) {
                     discordRpc = DiscordRPC(this, key)
                     if (player.playbackState == Player.STATE_READY && player.playWhenReady) {
                         currentSong.value?.let {
@@ -1337,6 +1358,9 @@ class MusicService :
                     val crossfade = dataStore.get(CrossfadeEnabledKey, false)
                     setOffloadEnabled(if (crossfade) false else offload)
                     skipSilenceEnabled = dataStore.get(SkipSilenceKey, false)
+                    val tempo = dataStore.get(PlaybackTempoKey, 1.0f)
+                    val pitchSemitones = dataStore.get(PlaybackPitchKey, 0)
+                    playbackParameters = PlaybackParameters(tempo, 2f.pow(pitchSemitones.toFloat() / 12))
                 }
                 addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
 
@@ -1365,6 +1389,8 @@ class MusicService :
 
             AudioManager.AUDIOFOCUS_GAIN,
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT -> {
+                duckRestoreJob?.cancel()
+                duckRestoreJob = null
                 hasAudioFocus = true
 
                 if (wasPlayingBeforeAudioFocusLoss && !player.isPlaying && !reentrantFocusGain) {
@@ -1387,6 +1413,8 @@ class MusicService :
             }
 
             AudioManager.AUDIOFOCUS_LOSS -> {
+                duckRestoreJob?.cancel()
+                duckRestoreJob = null
                 hasAudioFocus = false
                 wasPlayingBeforeAudioFocusLoss = player.isPlaying
                 if (player.isPlaying) {
@@ -1397,6 +1425,8 @@ class MusicService :
             }
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                duckRestoreJob?.cancel()
+                duckRestoreJob = null
                 hasAudioFocus = false
                 wasPlayingBeforeAudioFocusLoss = player.isPlaying
                 if (player.isPlaying) {
@@ -1412,9 +1442,19 @@ class MusicService :
                     player.volume = if (isMuted.value) 0f else (playerVolume.value * 0.2f)
                 }
                 lastAudioFocusState = focusChange
+                duckRestoreJob?.cancel()
+                duckRestoreJob = scope.launch {
+                    delay(3500)
+                    if (lastAudioFocusState == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK && player.isPlaying) {
+                        player.volume = if (isMuted.value) 0f else playerVolume.value
+                        Timber.tag(TAG).d("Restored ducked volume after timeout")
+                    }
+                }
             }
 
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK -> {
+                duckRestoreJob?.cancel()
+                duckRestoreJob = null
                 hasAudioFocus = true
                 player.volume = if (isMuted.value) 0f else playerVolume.value
                 lastAudioFocusState = focusChange
@@ -1695,6 +1735,7 @@ class MusicService :
         radioChipsJob?.cancel()
         radioChipsJob = null
         radioChips.value = emptyList()
+        automixItems.value = emptyList()
         val persistShuffleAcrossQueues = dataStore.get(PersistentShuffleAcrossQueuesKey, false)
         val previousShuffleEnabled = player.shuffleModeEnabled
         if (!canAttemptQueueCrossfade) {
@@ -1725,14 +1766,31 @@ class MusicService :
             player.playWhenReady = playWhenReady
         }
         playQueueJob = scope.launch(SilentHandler) {
-            val initialStatus =
+            val initialStatusResult =
                 withContext(Dispatchers.IO) {
-                    queue.getInitialStatus()
-                        .filterExplicit(dataStore.get(HideExplicitKey, false))
-                        .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))
+                    runCatching {
+                        queue.getInitialStatus()
+                            .filterExplicit(dataStore.get(HideExplicitKey, false))
+                            .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))
+                    }
                 }
             if (!isActive || currentQueue != queue) return@launch
             if (queue.preloadItem != null && player.playbackState == STATE_IDLE) return@launch
+
+            val initialStatus = initialStatusResult.getOrNull()
+            if (initialStatus == null || initialStatus.items.isEmpty()) {
+                Timber.tag(TAG).w(
+                    initialStatusResult.exceptionOrNull(),
+                    "playQueue: getInitialStatus() failed or returned 0 items — queue remaining items: %d",
+                    player.mediaItemCount,
+                )
+                if (queue.preloadItem != null && player.mediaItemCount <= 1) {
+                    Timber.tag(TAG).i("playQueue: Attempting seamless radio fallback for preload item")
+                    startRadioSeamlessly()
+                }
+                return@launch
+            }
+
             if (initialStatus.title != null) {
                 queueTitle = initialStatus.title
             }
@@ -1744,10 +1802,6 @@ class MusicService :
                         radioChips.value = it
                     }
                 }
-            }
-            if (initialStatus.items.isEmpty()) {
-                Timber.tag(TAG).w("playQueue: getInitialStatus() returned 0 items — queue will be empty. Check YouTube.locale or network.")
-                return@launch
             }
             // Track original queue size for shuffle playlist first feature
             originalQueueSize = initialStatus.items.size
@@ -1773,28 +1827,17 @@ class MusicService :
 
             if (queue.preloadItem != null) {
                 val actualIndex = initialStatus.items.indexOfFirst { it.mediaId == queue.preloadItem!!.id }
-                val targetIndex = if (actualIndex != -1) {
-                    actualIndex
-                } else {
-                    initialStatus.mediaItemIndex.coerceIn(0, initialStatus.items.size)
+                val targetIndex = if (actualIndex != -1) actualIndex else initialStatus.mediaItemIndex.coerceIn(0, initialStatus.items.size)
+
+                if (player.mediaItemCount > 1) {
+                    player.removeMediaItems(1, player.mediaItemCount)
                 }
 
                 if (targetIndex < initialStatus.items.size) {
-                    player.addMediaItems(
-                        0,
-                        initialStatus.items.subList(0, targetIndex)
-                    )
-                    player.addMediaItems(
-                        initialStatus.items.subList(
-                            targetIndex + 1,
-                            initialStatus.items.size
-                        )
-                    )
+                    player.addMediaItems(0, initialStatus.items.subList(0, targetIndex))
+                    player.addMediaItems(initialStatus.items.subList(targetIndex + 1, initialStatus.items.size))
                     if (actualIndex != -1) {
-                        player.replaceMediaItem(
-                            targetIndex,
-                            initialStatus.items[targetIndex]
-                        )
+                        player.replaceMediaItem(targetIndex, initialStatus.items[targetIndex])
                     }
                 } else {
                     player.addMediaItems(0, initialStatus.items)
@@ -2399,18 +2442,28 @@ class MusicService :
                         if (loudness != null) {
                             val loudnessDb = loudness.toFloat()
                             val targetGain = (-loudnessDb * 100).toInt()
-                            val clampedGain = targetGain.coerceIn(MIN_GAIN_MB, MAX_GAIN_MB)
 
-                            Timber.tag(TAG).d("Calculated raw normalization gain: $targetGain mB (from loudness: $loudnessDb)")
-
-                            try {
-                                enhancer.setTargetGain(clampedGain)
-                                enhancer.enabled = true
-                                Timber.tag(TAG).i("LoudnessEnhancer gain applied: $clampedGain mB")
-                            } catch (e: Exception) {
-                                Timber.tag(TAG).e(e, "Failed to apply loudness enhancement")
-                                reportException(e)
-                                releaseLoudnessEnhancer()
+                            if (targetGain > 0) {
+                                val clampedGain = targetGain.coerceIn(MIN_GAIN_MB, MAX_GAIN_MB)
+                                Timber.tag(TAG).d("Calculated normalization gain: $clampedGain mB (from loudness: $loudnessDb)")
+                                try {
+                                    enhancer.setTargetGain(clampedGain)
+                                    enhancer.enabled = true
+                                    Timber.tag(TAG).i("LoudnessEnhancer gain applied: $clampedGain mB")
+                                } catch (e: Exception) {
+                                    Timber.tag(TAG).e(e, "Failed to apply loudness enhancement")
+                                    reportException(e)
+                                    releaseLoudnessEnhancer()
+                                }
+                            } else {
+                                // LoudnessEnhancer only supports amplification (gain >= 0). For tracks already loud, bypass the effect.
+                                try {
+                                    enhancer.setTargetGain(0)
+                                    enhancer.enabled = false
+                                    Timber.tag(TAG).d("Normalization: track already loud ($loudnessDb dB), LoudnessEnhancer bypassed")
+                                } catch (e: Exception) {
+                                    releaseLoudnessEnhancer()
+                                }
                             }
                         } else {
                             enhancer.enabled = false
@@ -2504,16 +2557,25 @@ class MusicService :
                         if (loudness != null) {
                             val loudnessDb = loudness.toFloat()
                             val targetGain = (-loudnessDb * 100).toInt()
-                            val clampedGain = targetGain.coerceIn(MIN_GAIN_MB, MAX_GAIN_MB)
 
-                            try {
-                                enhancer.setTargetGain(clampedGain)
-                                enhancer.enabled = true
-                                Timber.tag(TAG).i("Secondary LoudnessEnhancer gain applied: $clampedGain mB")
-                            } catch (e: Exception) {
-                                Timber.tag(TAG).e(e, "Failed to apply secondary loudness enhancement")
-                                reportException(e)
-                                releaseSecondaryLoudnessEnhancer()
+                            if (targetGain > 0) {
+                                val clampedGain = targetGain.coerceIn(MIN_GAIN_MB, MAX_GAIN_MB)
+                                try {
+                                    enhancer.setTargetGain(clampedGain)
+                                    enhancer.enabled = true
+                                    Timber.tag(TAG).i("Secondary LoudnessEnhancer gain applied: $clampedGain mB")
+                                } catch (e: Exception) {
+                                    Timber.tag(TAG).e(e, "Failed to apply secondary loudness enhancement")
+                                    reportException(e)
+                                    releaseSecondaryLoudnessEnhancer()
+                                }
+                            } else {
+                                try {
+                                    enhancer.setTargetGain(0)
+                                    enhancer.enabled = false
+                                } catch (e: Exception) {
+                                    releaseSecondaryLoudnessEnhancer()
+                                }
                             }
                         } else {
                             enhancer.enabled = false
@@ -2596,6 +2658,9 @@ class MusicService :
         currentMediaMetadata.value = player.currentMetadata
 
         lastPlaybackSpeed = -1.0f // force update song
+
+        // Ensure volume is at expected master volume on track transitions
+        player.volume = if (isMuted.value) 0f else playerVolume.value
 
         setupLoudnessEnhancer()
 
@@ -2743,6 +2808,11 @@ class MusicService :
                                 )
                             )
                         }
+                        scope.launch {
+                            if (nextMediaId == player.currentMediaItem?.mediaId) {
+                                setupLoudnessEnhancer()
+                            }
+                        }
                     }
                 }
             } ?: Timber.tag(TAG).d("[Prefetch] Could not resolve stream URL for $nextMediaId — will resolve on demand")
@@ -2845,13 +2915,17 @@ class MusicService :
             }
             if (!player.isPlaying && !events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                 scope.launch {
-                    discordRpc?.close()
+                    try {
+                        discordRpc?.close()
+                    } catch (e: Exception) {
+                        Timber.w(e, "Failed to close Discord RPC")
+                    }
                 }
             }
         }
 
         // Update Discord RPC when media item changes or playback starts
-        if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED) && player.isPlaying) {
+        if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED) && player.isPlaying) {
             val mediaId = player.currentMetadata?.id
             if (mediaId != null) {
                 scope.launch {
@@ -3585,6 +3659,14 @@ class MusicService :
     }
 
     private fun updateDiscordRPC(song: Song, showFeedback: Boolean = false) {
+        val token = dataStore.get(DiscordTokenKey, "")
+        val enabled = dataStore.get(EnableDiscordRPCKey, true)
+        if (!enabled || token.isEmpty()) return
+
+        if (discordRpc == null) {
+            discordRpc = DiscordRPC(this, token)
+        }
+
         val useDetails = dataStore.get(DiscordUseDetailsKey, false)
         val advancedMode = dataStore.get(DiscordAdvancedModeKey, false)
 
@@ -3717,6 +3799,11 @@ class MusicService :
                             playbackUrl = nonNullPlayback.playbackTracking?.videostatsPlaybackUrl?.baseUrl
                         )
                     )
+                }
+                scope.launch {
+                    if (mediaId == player.currentMediaItem?.mediaId) {
+                        setupLoudnessEnhancer()
+                    }
                 }
                 scope.launch(Dispatchers.IO) { recoverSong(mediaId, nonNullPlayback) }
 
@@ -3925,40 +4012,42 @@ class MusicService :
                 playbackState = player.playbackState
             )
 
-            runCatching {
-                filesDir.resolve(PERSISTENT_QUEUE_FILE).outputStream().use { fos ->
-                    ObjectOutputStream(fos).use { oos ->
-                        oos.writeObject(persistQueue)
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    filesDir.resolve(PERSISTENT_QUEUE_FILE).outputStream().use { fos ->
+                        ObjectOutputStream(fos).use { oos ->
+                            oos.writeObject(persistQueue)
+                        }
                     }
+                    Timber.tag(TAG).d("Queue saved successfully")
+                }.onFailure {
+                    Timber.tag(TAG).e(it, "Failed to save queue")
+                    reportException(it)
                 }
-                Timber.tag(TAG).d("Queue saved successfully")
-            }.onFailure {
-                Timber.tag(TAG).e(it, "Failed to save queue")
-                reportException(it)
-            }
 
-            runCatching {
-            filesDir.resolve(PERSISTENT_AUTOMIX_FILE).outputStream().use { fos ->
-                ObjectOutputStream(fos).use { oos ->
-                        oos.writeObject(persistAutomix)
+                runCatching {
+                    filesDir.resolve(PERSISTENT_AUTOMIX_FILE).outputStream().use { fos ->
+                        ObjectOutputStream(fos).use { oos ->
+                            oos.writeObject(persistAutomix)
+                        }
                     }
+                    Timber.tag(TAG).d("Automix saved successfully")
+                }.onFailure {
+                    Timber.tag(TAG).e(it, "Failed to save automix")
+                    reportException(it)
                 }
-                Timber.tag(TAG).d("Automix saved successfully")
-            }.onFailure {
-                Timber.tag(TAG).e(it, "Failed to save automix")
-                reportException(it)
-            }
 
-            runCatching {
-                filesDir.resolve(PERSISTENT_PLAYER_STATE_FILE).outputStream().use { fos ->
-                    ObjectOutputStream(fos).use { oos ->
-                        oos.writeObject(persistPlayerState)
+                runCatching {
+                    filesDir.resolve(PERSISTENT_PLAYER_STATE_FILE).outputStream().use { fos ->
+                        ObjectOutputStream(fos).use { oos ->
+                            oos.writeObject(persistPlayerState)
+                        }
                     }
+                    Timber.tag(TAG).d("Player state saved successfully")
+                }.onFailure {
+                    Timber.tag(TAG).e(it, "Failed to save player state")
+                    reportException(it)
                 }
-                Timber.tag(TAG).d("Player state saved successfully")
-            }.onFailure {
-                Timber.tag(TAG).e(it, "Failed to save player state")
-                reportException(it)
             }
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error during queue save operation")
@@ -4039,6 +4128,24 @@ class MusicService :
     override fun onBind(intent: Intent?) = super.onBind(intent) ?: binder
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        if (dataStore.get(StopMusicOnTaskClearKey, false)) {
+            if (!::player.isInitialized) {
+                stopSelf()
+                return
+            }
+            runCatching {
+                if (castConnectionHandler?.isCasting?.value == true) {
+                    castConnectionHandler?.disconnect()
+                }
+                player.stop()
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                pauseAllPlayersAndStopSelf()
+            }.onFailure { e ->
+                Timber.tag(TAG).e(e, "Failed to stop playback on task clear")
+                runCatching { pauseAllPlayersAndStopSelf() }.onFailure { stopSelf() }
+            }
+            return
+        }
         super.onTaskRemoved(rootIntent)
     }
 
@@ -4047,8 +4154,15 @@ class MusicService :
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             MusicWidgetReceiver.ACTION_PLAY_PAUSE -> {
-                if (player.isPlaying) player.pause() else player.play()
-                updateWidgetUI(player.isPlaying)
+                val castHandler = castConnectionHandler
+                if (castHandler?.isCasting?.value == true) {
+                    val wasPlaying = castHandler.castIsPlaying.value
+                    if (wasPlaying) castHandler.pause() else castHandler.play()
+                    updateWidgetUI(!wasPlaying)
+                } else {
+                    if (player.isPlaying) player.pause() else player.play()
+                    updateWidgetUI(player.isPlaying)
+                }
             }
             MusicWidgetReceiver.ACTION_LIKE -> {
                 toggleLike()
@@ -4136,10 +4250,10 @@ class MusicService :
     }
 
     /**
-     * Get the stream URL for a given media ID.
-     * This is used for Google Cast to send the audio URL to Chromecast.
+     * Get the stream URL and MIME type for a given media ID.
+     * This is used for Google Cast to send the audio URL and content type to Chromecast.
      */
-    suspend fun getStreamUrl(mediaId: String): String? {
+    suspend fun getStreamUrl(mediaId: String): Pair<String, String>? {
         return withContext(Dispatchers.IO) {
             try {
                 val playbackData = YTPlayerUtils.playerResponseForPlayback(
@@ -4147,8 +4261,12 @@ class MusicService :
                     audioQuality = audioQuality,
                     connectivityManager = connectivityManager,
                     context = this@MusicService,
-                ).getOrNull()
-                playbackData?.streamUrl
+                ).getOrNull() ?: return@withContext null
+                val mimeType = playbackData.format.mimeType
+                    .substringBefore(";")
+                    .trim()
+                    .ifEmpty { "audio/mp4" }
+                playbackData.streamUrl to mimeType
             } catch (e: Exception) {
                 timber.log.Timber.e(e, "Failed to get stream URL for Cast")
                 null
@@ -4671,7 +4789,7 @@ class MusicService :
         Timber.tag(TAG).d("finalizeCrossfadeSwap: currentMediaMetadata updated to ${incomingMeta?.title}")
 
         try {
-            player.volume = targetVolume
+            player.volume = if (isMuted.value) 0f else playerVolume.value
             player.pauseAtEndOfMediaItems = false
             player.playWhenReady = true
             player.play()
@@ -4728,7 +4846,7 @@ class MusicService :
             } catch (_: Exception) {}
         }
         secondaryPlayer = null
-        try { player.volume = 1f } catch (_: Exception) {}
+        try { player.volume = if (isMuted.value) 0f else playerVolume.value } catch (_: Exception) {}
     }
 
     companion object {
@@ -4752,7 +4870,7 @@ class MusicService :
         const val MAX_RETRY_COUNT = 10
         // Constants for audio normalization
         private const val MAX_GAIN_MB = 300 // Maximum gain in millibels (3 dB)
-        private const val MIN_GAIN_MB = -1500 // Minimum gain in millibels (-15 dB)
+        private const val MIN_GAIN_MB = 0 // LoudnessEnhancer target gain must be >= 0 mB per Android AOSP spec
 
         private const val TAG = "MusicService"
 

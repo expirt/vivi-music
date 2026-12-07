@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
@@ -95,10 +96,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import com.airbnb.lottie.compose.LottieAnimation
-import com.airbnb.lottie.compose.LottieCompositionSpec
-import com.airbnb.lottie.compose.animateLottieCompositionAsState
-import com.airbnb.lottie.compose.rememberLottieComposition
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -109,6 +106,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
@@ -146,9 +144,11 @@ import com.music.vivi.constants.AppBarHeight
 import com.music.vivi.constants.AppLanguageKey
 import com.music.vivi.constants.DarkModeKey
 import com.music.vivi.constants.DefaultOpenTabKey
+import com.music.vivi.constants.DensityScaleKey
 import com.music.vivi.constants.DisableScreenshotKey
 import com.music.vivi.constants.DynamicThemeKey
 import com.music.vivi.constants.EnableHighRefreshRateKey
+import com.music.vivi.constants.EnableLandscapeScalingKey
 import com.music.vivi.constants.EnableSettingsPopupKey
 import com.music.vivi.constants.ListenTogetherInTopBarKey
 import com.music.vivi.constants.ListenTogetherUsernameKey
@@ -173,9 +173,20 @@ import com.music.vivi.constants.PauseSearchHistoryKey
 import com.music.vivi.constants.PureBlackKey
 import com.music.vivi.constants.SYSTEM_DEFAULT
 import com.music.vivi.constants.SelectedThemeColorKey
+import com.music.vivi.constants.SetupWizardCompletedKey
+import com.music.vivi.ui.screens.setup.SetupWizardScreen
 import com.music.vivi.constants.SlimNavBarHeight
 import com.music.vivi.constants.SlimNavBarKey
 import com.music.vivi.constants.FloatingNavBarKey
+import com.music.vivi.constants.FrostedBarsKey
+import com.music.vivi.constants.FrostedMiniPlayerKey
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.music.vivi.constants.StopMusicOnTaskClearKey
 import com.music.vivi.constants.UseNewMiniPlayerDesignKey
 import com.music.vivi.constants.UseAppleMiniPlayerKey
@@ -218,7 +229,6 @@ import com.music.vivi.utils.reportException
 import com.music.vivi.utils.setAppLocale
 import com.music.vivi.viewmodels.HistoryViewModel
 import com.music.vivi.viewmodels.HomeViewModel
-import com.music.vivi.ui.screens.search.suggestions.SuggestionsViewModel
 import com.valentinilk.shimmer.LocalShimmerTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -300,8 +310,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Request notification permission on Android 13+
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        // Request notification permission on Android 13+ only if setup wizard is already completed
+        val isSetupDone = dataStore.get(SetupWizardCompletedKey, false)
+        if (isSetupDone && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1000)
             }
@@ -505,6 +516,8 @@ class MainActivity : ComponentActivity() {
         }
 
         val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
+        val initialSetupCompleted = remember { dataStore.get(SetupWizardCompletedKey, false) }
+        val (isSetupCompleted, onSetupCompletedChange) = rememberPreference(SetupWizardCompletedKey, defaultValue = initialSetupCompleted)
 
         val (lastSeenStarPromptVersion, setLastSeenStarPromptVersion) = rememberPreference(LastSeenStarPromptVersionKey, "")
         val (hasStarredRepo) = rememberPreference(HasStarredRepoKey, false)
@@ -580,12 +593,34 @@ class MainActivity : ComponentActivity() {
             gitHubViewModel.checkStarStatus(this@MainActivity)
         }
 
+        val (densityScale) = rememberPreference(DensityScaleKey, defaultValue = 1.0f)
+        val (enableLandscapeScaling) = rememberPreference(EnableLandscapeScalingKey, defaultValue = true)
+        val systemDensity = LocalDensity.current
+        val windowSize = LocalWindowInfo.current.containerDpSize
+        val smallestDimensionDp = minOf(windowSize.width, windowSize.height).value
+        val landscapeScale = if (enableLandscapeScaling) {
+            when {
+                smallestDimensionDp >= 840f -> 1.15f
+                smallestDimensionDp >= 720f -> 1.1f
+                smallestDimensionDp >= 600f -> 1.05f
+                else -> 1f
+            }
+        } else {
+            1f
+        }
+        val userScale = densityScale.takeIf { it.isFinite() && it > 0f } ?: 1f
+        val appDensity = Density(
+            density = systemDensity.density * landscapeScale * userScale,
+            fontScale = systemDensity.fontScale
+        )
+
+        CompositionLocalProvider(LocalDensity provides appDensity) {
         vivimusicTheme(
             darkTheme = useDarkTheme,
             pureBlack = pureBlack,
             themeColor = themeColor,
         ) {
-            if (lastSeenStarPromptVersion != currentVersion && !hasStarredRepo && !isStarred) {
+            if (isSetupCompleted && lastSeenStarPromptVersion.isNotEmpty() && lastSeenStarPromptVersion != currentVersion && !hasStarredRepo && !isStarred) {
                 ActionPromptDialog(
                     title = "Support ViviMusic \u2B50",
                     onDismiss = { setLastSeenStarPromptVersion(currentVersion) },
@@ -618,7 +653,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            if (showThankYouDialog) {
+            if (isSetupCompleted && showThankYouDialog) {
                 ActionPromptDialog(
                     title = "Thank You!",
                     onDismiss = { gitHubViewModel.dismissThankYouDialog() },
@@ -693,15 +728,13 @@ class MainActivity : ComponentActivity() {
                 val windowsInsets = WindowInsets.systemBars
                 val bottomInset = with(density) { windowsInsets.getBottom(density).toDp() }
                 val bottomInsetDp = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+                val isThreeButtonNav = WindowInsets.tappableElement.getBottom(density) > 0
 
                 val navController = rememberNavController()
                 val homeViewModel: HomeViewModel = hiltViewModel()
                 // Pre-warm HistoryViewModel at Activity scope so history data loads
                 // in background immediately — zero lag when user taps the history icon
                 hiltViewModel<HistoryViewModel>()
-                // Pre-warm SuggestionsViewModel at Activity scope so suggestions data loads
-                // in background immediately — zero lag when user opens the Search screen
-                hiltViewModel<SuggestionsViewModel>()
                 val accountImageUrl by homeViewModel.accountImageUrl.collectAsState()
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val (previousTab, setPreviousTab) = rememberSaveable { mutableStateOf("home") }
@@ -716,6 +749,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val (slimNav) = rememberPreference(SlimNavBarKey, defaultValue = false)
                 val (floatingNav) = rememberPreference(FloatingNavBarKey, defaultValue = false)
+                val (frostedNavBar) = rememberPreference(FrostedBarsKey, defaultValue = true)
+                val (frostedMiniPlayer) = rememberPreference(FrostedMiniPlayerKey, defaultValue = false)
                 val (useNewMiniPlayerDesign) = rememberPreference(UseNewMiniPlayerDesignKey, defaultValue = true)
                 val (useAppleMiniPlayer) = rememberPreference(UseAppleMiniPlayerKey, defaultValue = false)
                 val defaultOpenTab = remember {
@@ -779,6 +814,8 @@ class MainActivity : ComponentActivity() {
                 val isLandscape = configuration.containerDpSize.width > configuration.containerDpSize.height
 
                 val showRail = isLandscape && !inSearchScreen
+                val navHazeState = if ((frostedNavBar && !isLandscape) || frostedMiniPlayer) rememberHazeState() else null
+                val barsHazeState = if (frostedNavBar && !isLandscape) navHazeState else null
 
                 val navPadding = if (shouldShowNavigationBar && !showRail) {
                     if (slimNav) SlimNavBarHeight else NavigationBarHeight
@@ -998,6 +1035,7 @@ class MainActivity : ComponentActivity() {
                     LocalSyncUtils provides syncUtils,
                     LocalListenTogetherManager provides listenTogetherManager,
                     LocalSnackbarHostState provides snackbarHostState,
+                    LocalNavHazeState provides navHazeState,
                 ) {
                     Scaffold(
                         containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface,
@@ -1070,25 +1108,13 @@ class MainActivity : ComponentActivity() {
                                                                 model = accountImageUrl,
                                                                 contentDescription = stringResource(R.string.account),
                                                                 modifier = Modifier
-                                                                    .size(32.dp)
+                                                                    .size(24.dp)
                                                                     .clip(CircleShape)
                                                             )
                                                         } else {
-                                                            val composition by rememberLottieComposition(
-                                                                LottieCompositionSpec.RawRes(R.raw.setting)
-                                                            )
-                                                            val progress by animateLottieCompositionAsState(
-                                                                composition = composition,
-                                                                isPlaying = true,
-                                                                iterations = 1,
-                                                                speed = 1.5f
-                                                            )
-    
-                                                            LottieAnimation(
-                                                                composition = composition,
-                                                                progress = { progress },
-                                                                modifier = Modifier.size(50.dp),
-                                                                contentScale = ContentScale.Fit
+                                                            Icon(
+                                                                painter = painterResource(R.drawable.settings),
+                                                                contentDescription = stringResource(R.string.settings)
                                                             )
                                                         }
                                                     }
@@ -1102,21 +1128,43 @@ class MainActivity : ComponentActivity() {
                                             }
                                         },
                                         scrollBehavior = topAppBarScrollBehavior,
-                                        colors = TopAppBarDefaults.topAppBarColors(
-                                            containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface,
-                                            scrolledContainerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface,
-                                            titleContentColor = MaterialTheme.colorScheme.onSurface,
-                                            actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        modifier = Modifier.windowInsetsPadding(
-                                            if (showRail) {
-                                                WindowInsets(left = NavigationBarHeight)
-                                                    .add(cutoutInsets.only(WindowInsetsSides.Start))
+                                        colors = run {
+                                            val baseTopColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface
+                                            val topBarColor = if (barsHazeState != null) Color.Transparent else baseTopColor
+                                            TopAppBarDefaults.topAppBarColors(
+                                                containerColor = topBarColor,
+                                                scrolledContainerColor = topBarColor,
+                                                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                                                actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        },
+                                        modifier = run {
+                                            val baseTopColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface
+                                            val blurModifier = if (barsHazeState != null) {
+                                                val topBlurStyle = remember(baseTopColor) {
+                                                    HazeBlurStyle {
+                                                        blurRadius(18.dp)
+                                                        backgroundColor(baseTopColor)
+                                                        colorEffects(listOf(HazeColorEffect.tint(baseTopColor.copy(alpha = 0.65f))))
+                                                    }
+                                                }
+                                                Modifier.hazeBlur(
+                                                    input = HazeInput.Sources(barsHazeState),
+                                                    style = topBlurStyle
+                                                )
                                             } else {
-                                                cutoutInsets.only(WindowInsetsSides.Start + WindowInsetsSides.End)
+                                                Modifier
                                             }
-                                        )
+                                            blurModifier.windowInsetsPadding(
+                                                if (showRail) {
+                                                    WindowInsets(left = NavigationBarHeight)
+                                                        .add(cutoutInsets.only(WindowInsetsSides.Start))
+                                                } else {
+                                                    cutoutInsets.only(WindowInsetsSides.Start + WindowInsetsSides.End)
+                                                }
+                                            )
+                                        }
                                     )
                                 }
                             }
@@ -1200,6 +1248,7 @@ class MainActivity : ComponentActivity() {
                                         onSearchLongClick = onSearchLongClick,
                                         floatingNav = floatingNav,
                                         bottomInset = bottomInset,
+                                        hazeState = barsHazeState,
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
                                             .height(bottomInset + navPadding)
@@ -1221,6 +1270,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                     )
 
+                                    val showBottomInsetBlur = barsHazeState != null && isThreeButtonNav
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1229,9 +1279,31 @@ class MainActivity : ComponentActivity() {
                                             // Use graphicsLayer for background color changes
                                             .graphicsLayer {
                                                 val progress = playerBottomSheetState.progress
-                                                alpha = if (progress > 0f || (useNewMiniPlayerDesign && !shouldShowNavigationBar) || floatingNav) 0f else 1f
+                                                alpha = if (showBottomInsetBlur) {
+                                                    if (progress > 0f || (shouldShowNavigationBar && !floatingNav)) 0f else 1f
+                                                } else if (progress > 0f || (useNewMiniPlayerDesign && !shouldShowNavigationBar) || floatingNav || frostedNavBar) {
+                                                    0f
+                                                } else {
+                                                    1f
+                                                }
                                             }
-                                            .background(baseBg)
+                                            .then(
+                                                if (showBottomInsetBlur) {
+                                                    val bottomBlurStyle = remember(baseBg) {
+                                                        HazeBlurStyle {
+                                                            blurRadius(18.dp)
+                                                            backgroundColor(baseBg)
+                                                            colorEffects(listOf(HazeColorEffect.tint(baseBg.copy(alpha = 0.65f))))
+                                                        }
+                                                    }
+                                                    Modifier.hazeBlur(
+                                                        input = HazeInput.Sources(barsHazeState!!),
+                                                        style = bottomBlurStyle
+                                                    )
+                                                } else {
+                                                    Modifier.background(baseBg)
+                                                }
+                                            )
                                     )
                                 }
                             } else {
@@ -1299,10 +1371,11 @@ class MainActivity : ComponentActivity() {
                                     currentRoute = currentRoute,
                                     onItemClick = onRailItemClick,
                                     pureBlack = pureBlack,
+                                    slimNav = slimNav,
                                     onSearchLongClick = onRailSearchLongClick
                                 )
                             }
-                            Box(Modifier.weight(1f)) {
+                            Box(Modifier.weight(1f).let { if (navHazeState != null) it.hazeSource(navHazeState) else it }) {
                                 // NavHost with animations (Material 3 Expressive style)
                                 NavHost(
                                     navController = navController,
@@ -1419,7 +1492,21 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+
+                AnimatedVisibility(
+                    visible = !isSetupCompleted,
+                    enter = fadeIn(tween(300)),
+                    exit = fadeOut(tween(300))
+                ) {
+                    SetupWizardScreen(
+                        onFinished = {
+                            setLastSeenStarPromptVersion(currentVersion)
+                            onSetupCompletedChange(true)
+                        }
+                    )
+                }
             }
+        }
         }
     }
 
@@ -1539,3 +1626,4 @@ val LocalDownloadUtil = staticCompositionLocalOf<DownloadUtil> { error("No Downl
 val LocalSyncUtils = staticCompositionLocalOf<SyncUtils> { error("No SyncUtils provided") }
 val LocalListenTogetherManager = staticCompositionLocalOf<com.music.vivi.listentogether.ListenTogetherManager?> { null }
 val LocalIsPlayerExpanded = compositionLocalOf { false }
+val LocalNavHazeState = compositionLocalOf<HazeState?> { null }
