@@ -4,10 +4,13 @@
  */
 package com.music.vivi.ui.component
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -34,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -57,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.CompositingStrategy
 import com.music.vivi.LocalPlayerConnection
+import com.music.vivi.constants.AppleMusicLyricsBlurKey
+import com.music.vivi.constants.LyricsBlurScaleKey
 import com.music.vivi.constants.LyricsRomanizeAsMainKey
 import com.music.vivi.lyrics.LyricsEntry
 import com.music.vivi.ui.screens.settings.LyricsPosition
@@ -197,6 +203,8 @@ fun MetroLyricsLine(
     modifier: Modifier = Modifier
 ) {
     val (romanizeAsMain) = rememberPreference(LyricsRomanizeAsMainKey, false)
+    val (appleMusicLyricsBlur) = rememberPreference(AppleMusicLyricsBlurKey, true)
+    val (lyricsBlurScale) = rememberPreference(LyricsBlurScaleKey, 1.0f)
     
     val romanizedTextState by entry.romanizedTextFlow.collectAsState()
     val isRomanizedAvailable = romanizedTextState != null
@@ -227,8 +235,26 @@ fun MetroLyricsLine(
 
     val animatedAlpha by animateFloatAsState(
         targetValue = targetAlpha,
-        animationSpec = tween(durationMillis = 300),
+        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         label = "lineAlpha"
+    )
+
+    val targetBlur = if (!appleMusicLyricsBlur || !isAutoScrollActive || isActive || !isSynced || isSelectionModeActive || lyricsBlurScale <= 0.01f) {
+        0f
+    } else {
+        when (distanceFromCurrent) {
+            1 -> if (lyricsBlurScale >= 1.5f) (lyricsBlurScale - 1.5f) * 2f else 0f
+            2 -> if (lyricsBlurScale >= 1.2f) (lyricsBlurScale - 1.2f) * 3f else 0f
+            3 -> 2f * lyricsBlurScale
+            4 -> 4f * lyricsBlurScale
+            else -> 6f * lyricsBlurScale
+        }
+    }
+
+    val animatedBlur by animateDpAsState(
+        targetValue = targetBlur.dp,
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        label = "metroLineBlur"
     )
 
     val lyricsTextSize = 36f
@@ -236,16 +262,21 @@ fun MetroLyricsLine(
 
     val itemModifier = modifier
         .fillMaxWidth()
-        .clip(RoundedCornerShape(16.dp))
+        .then(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && animatedBlur > 0.dp) {
+                Modifier.blur(animatedBlur, BlurredEdgeTreatment.Unbounded)
+            } else Modifier
+        )
         .combinedClickable(
             enabled = true,
             onClick = onClick,
             onLongClick = onLongClick
         )
         .background(
-            if (isSelected && isSelectionModeActive)
+            color = if (isSelected && isSelectionModeActive)
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-            else Color.Transparent
+            else Color.Transparent,
+            shape = RoundedCornerShape(16.dp)
         )
         .padding(
             start = 24.dp,

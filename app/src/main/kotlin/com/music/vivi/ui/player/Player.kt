@@ -56,7 +56,6 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.common.Timeline
->>>>>>> upstream/main
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -466,7 +465,7 @@ fun BottomSheetPlayer(
         }
     }
 
-    DisposableEffect(playerBackground, state.isExpanded, useDarkTheme, keepScreenOn, isImmersiveMode) {
+    DisposableEffect(playerBackground, state.isExpanded, useDarkTheme, isKeepScreenOn, isImmersiveMode) {
         if (window != null && state.isExpanded) {
             WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
             val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -1096,7 +1095,6 @@ fun BottomSheetPlayer(
         }
     }
 
-    val view = LocalView.current
     val rehideRunnable = remember(window) {
         Runnable {
             if (isImmersiveMode && window != null) {

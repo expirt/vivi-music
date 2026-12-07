@@ -199,8 +199,11 @@ import com.music.vivi.constants.LyricsRomanizeMacedonianKey
 import com.music.vivi.constants.LyricsRomanizeRussianKey
 import com.music.vivi.constants.LyricsRomanizeSerbianKey
 import com.music.vivi.constants.LyricsRomanizeUkrainianKey
+import com.music.vivi.constants.AppleMusicLyricsBlurKey
 import com.music.vivi.constants.LyricsStandardBlurKey
 import com.music.vivi.constants.LyricsBlurScaleKey
+import com.music.vivi.constants.LyricsTextSizeKey
+import com.music.vivi.constants.LyricsLineSpacingKey
 import com.music.vivi.constants.SelectedFontTextColorKey
 import com.music.vivi.constants.LyricsScrollKey
 import com.music.vivi.constants.LyricsTextPositionKey
@@ -271,8 +274,8 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 
-private const val LYRICS_ANCHOR_RATIO = 0.35f
-private const val APPLE_MUSIC_ANCHOR_RATIO = 0.18f
+private const val LYRICS_ANCHOR_RATIO = 0.5f
+private const val APPLE_MUSIC_ANCHOR_RATIO = 0.5f
 private val LYRICS_ITEM_FALLBACK_HEIGHT_DP = 68.dp
 private val LYRICS_ITEM_GAP_DP = 16.dp
 private val LYRICS_FADE_TOP_DP = 130.dp
@@ -322,6 +325,7 @@ fun Lyrics(
     val lyricsTextSize by rememberPreference(LyricsTextSizeKey, 24f)
     val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.3f)
     val lyricsStandardBlur by rememberPreference(LyricsStandardBlurKey, false)
+    val appleMusicLyricsBlur by rememberPreference(AppleMusicLyricsBlurKey, true)
     val lyricsBlurScale by rememberPreference(LyricsBlurScaleKey, 1.0f)
     val customFontTextColorInt by rememberPreference(SelectedFontTextColorKey, Color.Transparent.toArgb())
     val customFontTextColor = Color(customFontTextColorInt)
@@ -857,8 +861,8 @@ fun Lyrics(
                     }
                 }
             } else {
-                // Item not visible — jump to it so next cycle can animate from a visible position
-                lazyListState.scrollToItem(safeTarget)
+                // Item not visible — animate smoothly to it
+                lazyListState.animateScrollToItem(safeTarget)
             }
         } finally {
             isAnimating = false
@@ -1110,7 +1114,7 @@ fun Lyrics(
                 modifier = Modifier.fillMaxSize().padding(bottom = 12.dp)
             ) {
                 val maxHeightPx = constraints.maxHeight.toFloat()
-                val metroAnchorRatio = if (isLandscape || useNewPlayerDesign) 0.5f else APPLE_MUSIC_ANCHOR_RATIO
+                val metroAnchorRatio = 0.5f
                 val anchorY = maxHeightPx * metroAnchorRatio
                 val lineHeightPx = with(density) { LYRICS_ITEM_FALLBACK_HEIGHT_DP.toPx() }
                 val constraintLineHeightPx = with(density) { 120.dp.toPx() }
@@ -1128,7 +1132,7 @@ fun Lyrics(
                     val activeItem = mergedLyricsList[activeListIndex]
                     val activeHeight = itemHeights[activeListIndex]?.toFloat()
                         ?: (if (activeItem is LyricsListItem.Indicator) indicatorHeightPx else lineHeightPx)
-                    val activeTopOffset = if (useNewPlayerDesign) -activeHeight / 2f else 0f
+                    val activeTopOffset = -activeHeight / 2f
                     map[activeListIndex] = activeTopOffset
                     var currentY = activeTopOffset
                     for (i in activeListIndex - 1 downTo 0) {
@@ -1508,7 +1512,7 @@ fun Lyrics(
             } else {
                 WindowInsets.systemBars
                     .only(WindowInsetsSides.Top)
-                    .add(WindowInsets(top = totalMaxHeight / 3, bottom = totalMaxHeight / 2))
+                    .add(WindowInsets(top = totalMaxHeight / 2, bottom = totalMaxHeight / 2))
                     .asPaddingValues()
             },
             modifier = Modifier
@@ -1634,8 +1638,12 @@ fun Lyrics(
                         )
 
                         val targetBlur = when {
-                            !isSynced || !isAutoScrollEnabled || isActive || isSelectionModeActive -> 0.dp
-                            else -> LINE_FALLOFF_BLUR[step.coerceAtMost(LINE_FALLOFF_BLUR.lastIndex)]
+                            !appleMusicLyricsBlur || !isSynced || !isAutoScrollEnabled || isActive || isSelectionModeActive || lyricsBlurScale <= 0.01f -> 0.dp
+                            else -> {
+                                val baseDp = LINE_FALLOFF_BLUR[step.coerceAtMost(LINE_FALLOFF_BLUR.lastIndex)]
+                                val extra = if (step == 1 && lyricsBlurScale >= 1.5f) ((lyricsBlurScale - 1.5f) * 1.5f).dp else 0.dp
+                                (baseDp * lyricsBlurScale) + extra
+                            }
                         }
 
                         val animatedBlur by animateDpAsState(
@@ -1759,11 +1767,11 @@ fun Lyrics(
                                 this.scaleY = scale
                                 this.transformOrigin = transformOrigin
                                 this.alpha = animatedAlpha
+                                this.clip = false
                                 // translationY lives on the outer Box so it doesn't fight
                                 // AnimatedVisibility's expandVertically clip region
                             }
                             .blur(animatedBlur, BlurredEdgeTreatment.Unbounded)
-                            .clip(RoundedCornerShape(10.dp))
                             .combinedClickable(
                                 enabled = true,
                                 interactionSource = interaction,
@@ -1998,10 +2006,16 @@ fun Lyrics(
                                             color = effectiveColor,
                                             textAlign = agentTextAlign,
                                             modifier = Modifier
-                                                .graphicsLayer { alpha = glow }
+                                                .graphicsLayer {
+                                                    alpha = glow
+                                                    clip = false
+                                                }
                                                 .blur(GLOW_RADIUS, BlurredEdgeTreatment.Unbounded)
                                                 .then(room)
-                                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                                .graphicsLayer {
+                                                    compositingStrategy = CompositingStrategy.Offscreen
+                                                    clip = false
+                                                }
                                                 .drawWithContent {
                                                     val measured = layout ?: return@drawWithContent
                                                     glowGrown(
@@ -2174,8 +2188,8 @@ fun Lyrics(
                                     isAutoScrollEnabled = true
                                     // Smooth slow scroll when clicking on lyrics (3 seconds)
                                     scope.launch {
-                                        // First scroll to the clicked item without animation
-                                        lazyListState.scrollToItem(index = index)
+                                        // Smoothly scroll to the clicked item
+                                        lazyListState.animateScrollToItem(index = index)
 
                                         // Then animate it to center position slowly
                                         val itemInfo =
@@ -2992,7 +3006,7 @@ private const val LYRIC_SETTLE_MS = 400
 private const val INACTIVE_SCALE = 0.98f
 private const val PRESSED_SCALE = 0.96f
 private const val GLOW_ALPHA = 0.62f
-private val GLOW_ROOM = 10.dp
+private val GLOW_ROOM = 18.dp
 
 private const val STAGGER_STEPS = 3
 private const val STAGGER_FRACTION = 0.06f

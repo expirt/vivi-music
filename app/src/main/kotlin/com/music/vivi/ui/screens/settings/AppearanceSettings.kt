@@ -79,8 +79,12 @@ import com.music.vivi.constants.LibraryFilter
 import com.music.vivi.constants.ListenTogetherInTopBarKey
 import com.music.vivi.constants.LyricsAnimationStyle
 import com.music.vivi.constants.LyricsAnimationStyleKey
+import com.music.vivi.constants.LyricsGlowEffectKey
+import com.music.vivi.constants.AppleMusicLyricsBlurKey
 import com.music.vivi.constants.LyricsStandardBlurKey
 import com.music.vivi.constants.LyricsBlurScaleKey
+import com.music.vivi.constants.LyricsTextSizeKey
+import com.music.vivi.constants.LyricsLineSpacingKey
 import com.music.vivi.constants.LyricsTextPositionKey
 import com.music.vivi.constants.PlayerBackgroundStyle
 import com.music.vivi.constants.PlayerBackgroundStyleKey
@@ -711,8 +715,8 @@ fun AppearanceSettings(
                 Slider(
                     value = tempBlurScale,
                     onValueChange = { tempBlurScale = it },
-                    valueRange = 0f..2.5f,
-                    steps = 24,
+                    valueRange = 0f..3.0f,
+                    steps = 29,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
