@@ -101,6 +101,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -200,6 +201,7 @@ import com.music.vivi.constants.LyricsRomanizeRussianKey
 import com.music.vivi.constants.LyricsRomanizeSerbianKey
 import com.music.vivi.constants.LyricsRomanizeUkrainianKey
 import com.music.vivi.constants.AppleMusicLyricsBlurKey
+import com.music.vivi.constants.LyricsDimOpacityKey
 import com.music.vivi.constants.LyricsGlowScaleKey
 import com.music.vivi.constants.LyricsStandardBlurKey
 import com.music.vivi.constants.LyricsBlurScaleKey
@@ -329,6 +331,7 @@ fun Lyrics(
     val appleMusicLyricsBlur by rememberPreference(AppleMusicLyricsBlurKey, true)
     val lyricsBlurScale by rememberPreference(LyricsBlurScaleKey, 1.0f)
     val lyricsGlowScale by rememberPreference(LyricsGlowScaleKey, 1.0f)
+    val lyricsDimOpacity by rememberPreference(LyricsDimOpacityKey, 0.0f)
     val customFontTextColorInt by rememberPreference(SelectedFontTextColorKey, Color.Transparent.toArgb())
     val customFontTextColor = Color(customFontTextColorInt)
     
@@ -910,10 +913,31 @@ fun Lyrics(
         previousLineIndex = currentLineIndex
     }
 
+    val targetDim = if (isSynced && isAutoScrollEnabled && !isSelectionModeActive && lyricsDimOpacity > 0.01f) {
+        lyricsDimOpacity.coerceIn(0f, 0.95f)
+    } else 0f
+    val animatedDim by animateFloatAsState(
+        targetValue = targetDim,
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        label = "lyricsDim"
+    )
+
     BoxWithConstraints(
         contentAlignment = Alignment.TopCenter,
         modifier = modifier
             .fillMaxSize()
+            .drawBehind {
+                if (animatedDim > 0.005f) {
+                    // Smooth cosine spotlight scrim: full dim at top/bottom, fading smoothly to 0 at center (anchorRatio)
+                    val stops = Array(17) { i ->
+                        val t = i / 16f
+                        val dist = kotlin.math.abs(t - anchorRatio) / maxOf(anchorRatio, 1f - anchorRatio)
+                        val smooth = ((1f - kotlin.math.cos((dist * kotlin.math.PI).toFloat())) * 0.5f).coerceIn(0f, 1f)
+                        t to Color.Black.copy(alpha = animatedDim * smooth)
+                    }
+                    drawRect(brush = Brush.verticalGradient(colorStops = stops))
+                }
+            }
             .padding(bottom = 12.dp)
             .clipToBounds()
     ) {
@@ -1657,7 +1681,7 @@ fun Lyrics(
                         val targetAlpha = when {
                             !isSynced || (isSelectionModeActive && isSelected) -> 1f
                             isActive -> 1f
-                            else -> LINE_FALLOFF_ALPHA_PHONE[step]
+                            else -> LINE_FALLOFF_ALPHA_PHONE[step] * (1f - animatedDim * 0.85f)
                         }
 
                         val animatedAlpha by animateFloatAsState(
@@ -2253,7 +2277,7 @@ fun Lyrics(
                         targetValue = when {
                             !isSynced || (isSelectionModeActive && isSelected) -> 1f
                             isActiveByIndex || isActiveByTime -> 1f
-                            else -> 0.5f
+                            else -> 0.5f * (1f - animatedDim * 0.85f)
                         },
                         animationSpec = tween(durationMillis = 400)
                     )

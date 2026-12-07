@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -63,6 +64,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import com.music.vivi.LocalPlayerConnection
 import com.music.vivi.constants.AppleMusicLyricsBlurKey
 import com.music.vivi.constants.LyricsBlurScaleKey
+import com.music.vivi.constants.LyricsDimOpacityKey
+import com.music.vivi.constants.LyricsGlowScaleKey
 import com.music.vivi.constants.LyricsLineSpacingKey
 import com.music.vivi.constants.LyricsRomanizeAsMainKey
 import com.music.vivi.constants.LyricsTextSizeKey
@@ -207,6 +210,10 @@ fun MetroLyricsLine(
     val (romanizeAsMain) = rememberPreference(LyricsRomanizeAsMainKey, false)
     val (appleMusicLyricsBlur) = rememberPreference(AppleMusicLyricsBlurKey, true)
     val (lyricsBlurScale) = rememberPreference(LyricsBlurScaleKey, 1.0f)
+    val (lyricsDimOpacity) = rememberPreference(LyricsDimOpacityKey, 0.0f)
+    val dimFactor = if (isSynced && isAutoScrollActive && !isSelectionModeActive && lyricsDimOpacity > 0.01f) {
+        1f - lyricsDimOpacity.coerceIn(0f, 0.95f) * 0.85f
+    } else 1f
     
     val romanizedTextState by entry.romanizedTextFlow.collectAsState()
     val isRomanizedAvailable = romanizedTextState != null
@@ -224,15 +231,16 @@ fun MetroLyricsLine(
         !isSynced || (isSelectionModeActive && isSelected) -> 1f
         entry.isBackground || isActive -> activeAlpha
         isAutoScrollActive && distanceFromCurrent >= 0 -> {
-            when (distanceFromCurrent) {
+            val base = when (distanceFromCurrent) {
                 0 -> focusedAlpha
                 1, 2 -> 0.2f
                 3 -> 0.15f
                 4 -> 0.1f
                 else -> 0.08f
             }
+            base * dimFactor
         }
-        else -> 0.2f
+        else -> 0.2f * dimFactor
     }
 
     val animatedAlpha by animateFloatAsState(
@@ -261,6 +269,7 @@ fun MetroLyricsLine(
 
     val (lyricsTextSize) = rememberPreference(LyricsTextSizeKey, 24f)
     val (lyricsLineSpacing) = rememberPreference(LyricsLineSpacingKey, 1.3f)
+    val (lyricsGlowScale) = rememberPreference(LyricsGlowScaleKey, 1.0f)
 
     val itemModifier = modifier
         .fillMaxWidth()
@@ -357,12 +366,22 @@ fun MetroLyricsLine(
                     expressiveAccent = expressiveAccent,
                     isBackground = entry.isBackground,
                     focusedAlpha = focusedAlpha,
-                    alignment = agentTextAlign
+                    alignment = agentTextAlign,
+                    glowScale = lyricsGlowScale
                 )
             } else {
                 Text(
                     text = mainText,
-                    style = lyricStyle.copy(color = if (isActive && !entry.isBackground) expressiveAccent else baseLineColor),
+                    style = lyricStyle.copy(
+                        color = if (isActive && !entry.isBackground) expressiveAccent else baseLineColor,
+                        shadow = if (isActive && !entry.isBackground && lyricsGlowScale > 0.01f) {
+                            Shadow(
+                                color = expressiveAccent.copy(alpha = (0.5f * lyricsGlowScale).coerceIn(0f, 1f)),
+                                offset = Offset.Zero,
+                                blurRadius = (14f * lyricsGlowScale).coerceAtLeast(1f)
+                            )
+                        } else null
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -421,7 +440,8 @@ private fun WordLevelCanvasLyrics(
     expressiveAccent: Color,
     isBackground: Boolean,
     focusedAlpha: Float,
-    alignment: TextAlign
+    alignment: TextAlign,
+    glowScale: Float = 1.0f
 ) {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
@@ -618,6 +638,13 @@ private fun WordLevelCanvasLyrics(
             } else {
                 val activeLitColor = lerp(lineColor, expressiveAccent, exitAlpha)
                 val activeUnlitColor = lerp(lineColor, expressiveAccent.copy(alpha = focusedAlpha), exitAlpha)
+                val litShadow = if (glowScale > 0.01f && exitAlpha > 0.01f) {
+                    Shadow(
+                        color = activeLitColor.copy(alpha = (0.55f * glowScale * exitAlpha).coerceIn(0f, 1f)),
+                        offset = Offset.Zero,
+                        blurRadius = (16f * glowScale).coerceAtLeast(1f)
+                    )
+                } else null
                 if (isRtlText) {
                     val (wordIdxMap, _, _) = charToWordData
                     val wordFactors = effectiveWords.map { word ->
@@ -657,11 +684,11 @@ private fun WordLevelCanvasLyrics(
                         if (found) {
                             if (isWordSung) {
                                 clipRect(left = left, top = top, right = right, bottom = bottom) {
-                                    drawText(layoutResult, color = activeLitColor)
+                                    drawText(layoutResult, color = activeLitColor, shadow = litShadow)
                                 }
                             } else if (isWordActive && sungFactor > 0f) {
                                 clipRect(left = left, top = top, right = right, bottom = bottom) {
-                                    drawText(layoutResult, color = lerp(activeUnlitColor, activeLitColor, sungFactor))
+                                    drawText(layoutResult, color = lerp(activeUnlitColor, activeLitColor, sungFactor), shadow = litShadow)
                                 }
                             }
                         }
@@ -708,14 +735,14 @@ private fun WordLevelCanvasLyrics(
                         if (found) {
                             if (isWordSung) {
                                 clipRect(left = left, top = top, right = right, bottom = bottom) {
-                                    drawText(layoutResult, color = activeLitColor)
+                                    drawText(layoutResult, color = activeLitColor, shadow = litShadow)
                                 }
                             } else if (isWordActive && sungFactor > 0f) {
                                 val wordWidth = right - left
                                 val sweepX = left + wordWidth * sungFactor
                                 if (sweepX > left) {
                                     clipRect(left = left, top = top, right = sweepX, bottom = bottom) {
-                                        drawText(layoutResult, color = activeLitColor)
+                                        drawText(layoutResult, color = activeLitColor, shadow = litShadow)
                                     }
                                 }
                                 if (sweepX < right) {
@@ -905,14 +932,18 @@ private fun WordLevelCanvasLyrics(
                         } else {
                             lerp(activeUnlitColor, activeLitColor, sungFactor)
                         }
-                        drawText(letterLayouts[i], color = baseCharColor)
+                        drawText(
+                            letterLayouts[i],
+                            color = baseCharColor,
+                            shadow = if (wordIdx != -1 && (isWordSung || charLp > 0.99f)) litShadow else null
+                        )
                         if (wordIdx != -1 && !isWordSung && charLp > 0f && charLp < 1f) {
                             val fXL = charBounds.width * charLp
                             val eW = (charBounds.width * 0.45f).coerceAtLeast(1f)
                             val sWL = (fXL - eW).coerceAtLeast(0f)
                             if (sWL > 0f) {
                                 clipRect(left = 0f, top = 0f, right = sWL, bottom = charBounds.height) {
-                                    drawText(letterLayouts[i], color = activeLitColor)
+                                    drawText(letterLayouts[i], color = activeLitColor, shadow = litShadow)
                                 }
                             }
                             for (j in 0 until 6) {
@@ -920,7 +951,7 @@ private fun WordLevelCanvasLyrics(
                                 val end = (sWL + ((j + 1) * eW / 6f) + 0.5f).coerceAtMost(fXL)
                                 if (end > start) {
                                     clipRect(left = start, top = 0f, right = end, bottom = charBounds.height) {
-                                        drawText(letterLayouts[i], color = activeLitColor.copy(alpha = activeLitColor.alpha * (1f - (j + 0.5f) / 6f)))
+                                        drawText(letterLayouts[i], color = activeLitColor.copy(alpha = activeLitColor.alpha * (1f - (j + 0.5f) / 6f)), shadow = litShadow)
                                     }
                                 }
                             }

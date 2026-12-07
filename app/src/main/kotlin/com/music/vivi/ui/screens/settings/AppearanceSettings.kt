@@ -81,6 +81,7 @@ import com.music.vivi.constants.LyricsAnimationStyle
 import com.music.vivi.constants.LyricsAnimationStyleKey
 import com.music.vivi.constants.LyricsGlowEffectKey
 import com.music.vivi.constants.LyricsGlowScaleKey
+import com.music.vivi.constants.LyricsDimOpacityKey
 import com.music.vivi.constants.AppleMusicLyricsBlurKey
 import com.music.vivi.constants.LyricsStandardBlurKey
 import com.music.vivi.constants.LyricsBlurScaleKey
@@ -290,6 +291,7 @@ fun AppearanceSettings(
     val (lyricsLineSpacing, onLyricsLineSpacingChange) = rememberPreference(LyricsLineSpacingKey, defaultValue = 1.3f)
     val (lyricsGlowEffect, onLyricsGlowEffectChange) = rememberPreference(LyricsGlowEffectKey, defaultValue = false)
     val (lyricsGlowScale, onLyricsGlowScaleChange) = rememberPreference(LyricsGlowScaleKey, defaultValue = 1.0f)
+    val (lyricsDimOpacity, onLyricsDimOpacityChange) = rememberPreference(LyricsDimOpacityKey, defaultValue = 0.0f)
     val (appleMusicLyricsBlur, onAppleMusicLyricsBlurChange) = rememberPreference(AppleMusicLyricsBlurKey, defaultValue = true)
     val (lyricsStandardBlur, onLyricsStandardBlurChange) = rememberPreference(LyricsStandardBlurKey, defaultValue = false)
     val (lyricsBlurScale, onLyricsBlurScaleChange) = rememberPreference(LyricsBlurScaleKey, defaultValue = 1.0f)
@@ -491,6 +493,10 @@ fun AppearanceSettings(
     }
 
     var showLyricsGlowDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    var showLyricsDimDialog by rememberSaveable {
         mutableStateOf(false)
     }
     if (showLyricsPositionDialog) {
@@ -791,6 +797,71 @@ fun AppearanceSettings(
                     onValueChange = { tempGlowScale = it },
                     valueRange = 0f..3.0f,
                     steps = 29,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
+    if (showLyricsDimDialog) {
+        var tempDimOpacity by remember { mutableFloatStateOf(lyricsDimOpacity) }
+
+        DefaultDialog(
+            onDismiss = {
+                tempDimOpacity = lyricsDimOpacity
+                showLyricsDimDialog = false
+            },
+            buttons = {
+                TextButton(
+                    onClick = {
+                        tempDimOpacity = 0.0f
+                    }
+                ) {
+                    Text(stringResource(R.string.reset))
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                TextButton(
+                    onClick = {
+                        tempDimOpacity = lyricsDimOpacity
+                        showLyricsDimDialog = false
+                    }
+                ) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+                TextButton(
+                    onClick = {
+                        onLyricsDimOpacityChange(tempDimOpacity)
+                        showLyricsDimDialog = false
+                    }
+                ) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            }
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.lyrics_dim_screen),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+
+                Text(
+                    text = if (tempDimOpacity <= 0.01f) stringResource(R.string.dim_off)
+                    else "${(tempDimOpacity * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+
+                Slider(
+                    value = tempDimOpacity,
+                    onValueChange = { tempDimOpacity = it },
+                    valueRange = 0f..0.95f,
+                    steps = 18,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -1940,6 +2011,31 @@ fun AppearanceSettings(
                         )
                     },
                     onClick = { showLyricsGlowDialog = true }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.sliders),
+                    title = { Text(stringResource(R.string.lyrics_dim_screen)) },
+                    description = {
+                        Column {
+                            Text(stringResource(R.string.lyrics_dim_screen_desc))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Slider(
+                                value = lyricsDimOpacity,
+                                onValueChange = onLyricsDimOpacityChange,
+                                valueRange = 0f..0.95f,
+                                steps = 18
+                            )
+                        }
+                    },
+                    trailingContent = {
+                        Text(
+                            text = if (lyricsDimOpacity <= 0.01f) stringResource(R.string.dim_off)
+                            else "${(lyricsDimOpacity * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = { showLyricsDimDialog = true }
                 ),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (lyricsAnimationStyle == LyricsAnimationStyle.VIVIMUSIC_1 || lyricsAnimationStyle == LyricsAnimationStyle.METRO_LYRICS)) {
                     Material3SettingsItem(
