@@ -80,6 +80,7 @@ import com.music.vivi.constants.ListenTogetherInTopBarKey
 import com.music.vivi.constants.LyricsAnimationStyle
 import com.music.vivi.constants.LyricsAnimationStyleKey
 import com.music.vivi.constants.LyricsGlowEffectKey
+import com.music.vivi.constants.LyricsGlowScaleKey
 import com.music.vivi.constants.AppleMusicLyricsBlurKey
 import com.music.vivi.constants.LyricsStandardBlurKey
 import com.music.vivi.constants.LyricsBlurScaleKey
@@ -288,6 +289,7 @@ fun AppearanceSettings(
     val (lyricsTextSize, onLyricsTextSizeChange) = rememberPreference(LyricsTextSizeKey, defaultValue = 24f)
     val (lyricsLineSpacing, onLyricsLineSpacingChange) = rememberPreference(LyricsLineSpacingKey, defaultValue = 1.3f)
     val (lyricsGlowEffect, onLyricsGlowEffectChange) = rememberPreference(LyricsGlowEffectKey, defaultValue = false)
+    val (lyricsGlowScale, onLyricsGlowScaleChange) = rememberPreference(LyricsGlowScaleKey, defaultValue = 1.0f)
     val (appleMusicLyricsBlur, onAppleMusicLyricsBlurChange) = rememberPreference(AppleMusicLyricsBlurKey, defaultValue = true)
     val (lyricsStandardBlur, onLyricsStandardBlurChange) = rememberPreference(LyricsStandardBlurKey, defaultValue = false)
     val (lyricsBlurScale, onLyricsBlurScaleChange) = rememberPreference(LyricsBlurScaleKey, defaultValue = 1.0f)
@@ -485,6 +487,10 @@ fun AppearanceSettings(
     }
 
     var showLyricsBlurDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    var showLyricsGlowDialog by rememberSaveable {
         mutableStateOf(false)
     }
     if (showLyricsPositionDialog) {
@@ -715,6 +721,74 @@ fun AppearanceSettings(
                 Slider(
                     value = tempBlurScale,
                     onValueChange = { tempBlurScale = it },
+                    valueRange = 0f..3.0f,
+                    steps = 29,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
+    if (showLyricsGlowDialog) {
+        var tempGlowScale by remember { mutableFloatStateOf(lyricsGlowScale) }
+
+        DefaultDialog(
+            onDismiss = {
+                tempGlowScale = lyricsGlowScale
+                showLyricsGlowDialog = false
+            },
+            buttons = {
+                TextButton(
+                    onClick = {
+                        tempGlowScale = 1.0f
+                    }
+                ) {
+                    Text(stringResource(R.string.reset))
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                TextButton(
+                    onClick = {
+                        tempGlowScale = lyricsGlowScale
+                        showLyricsGlowDialog = false
+                    }
+                ) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+                TextButton(
+                    onClick = {
+                        onLyricsGlowScaleChange(tempGlowScale)
+                        showLyricsGlowDialog = false
+                    }
+                ) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            }
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.lyrics_glow_intensity),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+
+                Text(
+                    text = when {
+                        tempGlowScale <= 0.01f -> stringResource(R.string.blur_off)
+                        tempGlowScale in 0.95f..1.05f -> stringResource(R.string.blur_normal)
+                        else -> "${String.format("%.1f", tempGlowScale)}x"
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+
+                Slider(
+                    value = tempGlowScale,
+                    onValueChange = { tempGlowScale = it },
                     valueRange = 0f..3.0f,
                     steps = 29,
                     modifier = Modifier.fillMaxWidth()
@@ -1838,6 +1912,34 @@ fun AppearanceSettings(
                         )
                     },
                     onClick = { onLyricsGlowEffectChange(!lyricsGlowEffect) }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.sliders),
+                    title = { Text(stringResource(R.string.lyrics_glow_intensity)) },
+                    description = {
+                        Column {
+                            Text(stringResource(R.string.lyrics_glow_intensity_desc))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Slider(
+                                value = lyricsGlowScale,
+                                onValueChange = onLyricsGlowScaleChange,
+                                valueRange = 0f..3.0f,
+                                steps = 29
+                            )
+                        }
+                    },
+                    trailingContent = {
+                        Text(
+                            text = when {
+                                lyricsGlowScale <= 0.01f -> stringResource(R.string.blur_off)
+                                lyricsGlowScale in 0.95f..1.05f -> stringResource(R.string.blur_normal)
+                                else -> "${String.format("%.1f", lyricsGlowScale)}x"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = { showLyricsGlowDialog = true }
                 ),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (lyricsAnimationStyle == LyricsAnimationStyle.VIVIMUSIC_1 || lyricsAnimationStyle == LyricsAnimationStyle.METRO_LYRICS)) {
                     Material3SettingsItem(

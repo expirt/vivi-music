@@ -63,7 +63,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import com.music.vivi.LocalPlayerConnection
 import com.music.vivi.constants.AppleMusicLyricsBlurKey
 import com.music.vivi.constants.LyricsBlurScaleKey
+import com.music.vivi.constants.LyricsLineSpacingKey
 import com.music.vivi.constants.LyricsRomanizeAsMainKey
+import com.music.vivi.constants.LyricsTextSizeKey
 import com.music.vivi.lyrics.LyricsEntry
 import com.music.vivi.ui.screens.settings.LyricsPosition
 import com.music.vivi.utils.rememberPreference
@@ -257,8 +259,8 @@ fun MetroLyricsLine(
         label = "metroLineBlur"
     )
 
-    val lyricsTextSize = 36f
-    val lyricsLineSpacing = 1.3f
+    val (lyricsTextSize) = rememberPreference(LyricsTextSizeKey, 24f)
+    val (lyricsLineSpacing) = rememberPreference(LyricsLineSpacingKey, 1.3f)
 
     val itemModifier = modifier
         .fillMaxWidth()

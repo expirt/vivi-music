@@ -3170,6 +3170,7 @@ fun BottomSheetPlayer(
                         .fillMaxSize()
                 ) {
                     // Left Column: Artwork Box + Action Buttons below it
+                    if (!isImmersiveMode) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
@@ -3371,6 +3372,7 @@ fun BottomSheetPlayer(
                             }
                         }
                     }
+                    }
 
                     // Right Column: Dynamic Pane (Controls / Lyrics / Queue)
                     Crossfade(
@@ -3397,7 +3399,7 @@ fun BottomSheetPlayer(
 
                                     val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
                                     val metaForLyrics = mediaMetadata
-                                    if (metaForLyrics != null) {
+                                    if (metaForLyrics != null && !isImmersiveMode) {
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
@@ -3534,22 +3536,30 @@ fun BottomSheetPlayer(
                             }
                         }
 
-                        mediaMetadata?.let {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer { alpha = canvasControlsAlpha }
-                                    .then(
-                                        if (canvasControlsBlocked) {
-                                            Modifier.pointerInput(Unit) {}
-                                        } else Modifier
-                                    )
-                            ) {
-                                controlsContent(it)
+                        AnimatedVisibility(
+                            visible = !isFullScreen && !isImmersiveMode,
+                            enter = fadeIn(tween(200)),
+                            exit = fadeOut(tween(200))
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                mediaMetadata?.let {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer { alpha = canvasControlsAlpha }
+                                            .then(
+                                                if (canvasControlsBlocked) {
+                                                    Modifier.pointerInput(Unit) {}
+                                                } else Modifier
+                                            )
+                                    ) {
+                                        controlsContent(it)
+                                    }
+                                }
+
+                                Spacer(Modifier.height(30.dp))
                             }
                         }
-
-                        Spacer(Modifier.height(30.dp))
                     }
                 } else {
                     BoxWithConstraints(
@@ -3657,7 +3667,7 @@ fun BottomSheetPlayer(
 
                         // Apple Music Top Drag Handle / Grabber Pill
                         AnimatedVisibility(
-                            visible = !isFullScreen,
+                            visible = !isFullScreen && !isImmersiveMode,
                             enter = fadeIn(tween(200)),
                             exit = fadeOut(tween(200)),
                             modifier = Modifier
@@ -3690,11 +3700,11 @@ fun BottomSheetPlayer(
                             enter = fadeIn(tween(durationMillis = 280, delayMillis = 100)),
                             exit = fadeOut(tween(durationMillis = 150)),
                             modifier = Modifier
-                                .offset(y = lyricsTop)
+                                .offset(y = if (isImmersiveMode) 0.dp else lyricsTop)
                                 .fillMaxWidth()
-                                .height(lyricsHeight)
+                                .height(if (isImmersiveMode) maxHeight else lyricsHeight)
                                 .clipToBounds()
-                                .bottomControlsMask { lyricsRevealFraction }
+                                .bottomControlsMask { if (isImmersiveMode) 1.15f else lyricsRevealFraction }
                                 .compactPanelGestures(
                                     key1 = showInlineLyrics,
                                     key2 = effectiveIsPlaying,
@@ -3716,7 +3726,7 @@ fun BottomSheetPlayer(
                                     }
                                 )
                         ) {
-                            val controlsOverlap = if (showCompactControls) {
+                            val controlsOverlap = if (showCompactControls && !isImmersiveMode) {
                                 (lyricsTop + lyricsHeight - effectiveControlsTop).coerceAtLeast(0.dp)
                             } else {
                                 0.dp
@@ -3773,7 +3783,7 @@ fun BottomSheetPlayer(
 
                         // 2. Playback Controls (auto-hides on delay during lyrics playback, reveals on tap)
                         AnimatedVisibility(
-                            visible = !isCompactHeader || showCompactControls,
+                            visible = (!isCompactHeader || showCompactControls) && !isImmersiveMode,
                             enter = slideInVertically(
                                 animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
                                 initialOffsetY = { it }
@@ -3825,7 +3835,7 @@ fun BottomSheetPlayer(
 
                         // 3. Compact Header: Song Title, Artist, Favorite Star, 3-dot Lyrics Menu
                         AnimatedVisibility(
-                            visible = isCompactHeader,
+                            visible = isCompactHeader && !isImmersiveMode,
                             enter = fadeIn(tween(durationMillis = 280, delayMillis = 100)),
                             exit = fadeOut(tween(durationMillis = 150)),
                             modifier = Modifier
@@ -3917,7 +3927,7 @@ fun BottomSheetPlayer(
 
                                     val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
                                     val metaForLyrics = mediaMetadata
-                                    if (metaForLyrics != null) {
+                                    if (metaForLyrics != null && !isImmersiveMode) {
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
@@ -3985,6 +3995,7 @@ fun BottomSheetPlayer(
                         val maskAlpha = if (isAppleMusic) (1f - lyricsProgress).coerceIn(0f, 1f) else 0f
                         val showDissolveMask = isAppleMusic && maskAlpha > 0.01f
 
+                        if (!isImmersiveMode) {
                         Box(
                             modifier = Modifier
                                 .offset(x = artworkX, y = artworkY)
@@ -4113,6 +4124,7 @@ fun BottomSheetPlayer(
                                         }
                                     }
                             )
+                        }
                         }
                     }
                 }

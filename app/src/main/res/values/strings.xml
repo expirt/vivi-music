@@ -477,6 +477,8 @@
     <!-- Lyrics Blur Intensity -->
     <string name="lyrics_blur_intensity">Lyrics blur intensity</string>
     <string name="lyrics_blur_intensity_desc">Adjust the blur level for lines above and below the active lyrics</string>
+    <string name="lyrics_glow_intensity">Lyrics glow intensity</string>
+    <string name="lyrics_glow_intensity_desc">Adjust the glow brightness around active lyrics</string>
     <string name="blur_normal">Normal (1.0x)</string>
     <string name="blur_off">Off (0.0x)</string>
 

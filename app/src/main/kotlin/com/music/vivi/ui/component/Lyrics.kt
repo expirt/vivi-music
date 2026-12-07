@@ -200,6 +200,7 @@ import com.music.vivi.constants.LyricsRomanizeRussianKey
 import com.music.vivi.constants.LyricsRomanizeSerbianKey
 import com.music.vivi.constants.LyricsRomanizeUkrainianKey
 import com.music.vivi.constants.AppleMusicLyricsBlurKey
+import com.music.vivi.constants.LyricsGlowScaleKey
 import com.music.vivi.constants.LyricsStandardBlurKey
 import com.music.vivi.constants.LyricsBlurScaleKey
 import com.music.vivi.constants.LyricsTextSizeKey
@@ -327,6 +328,7 @@ fun Lyrics(
     val lyricsStandardBlur by rememberPreference(LyricsStandardBlurKey, false)
     val appleMusicLyricsBlur by rememberPreference(AppleMusicLyricsBlurKey, true)
     val lyricsBlurScale by rememberPreference(LyricsBlurScaleKey, 1.0f)
+    val lyricsGlowScale by rememberPreference(LyricsGlowScaleKey, 1.0f)
     val customFontTextColorInt by rememberPreference(SelectedFontTextColorKey, Color.Transparent.toArgb())
     val customFontTextColor = Color(customFontTextColorInt)
     
@@ -1695,7 +1697,7 @@ fun Lyrics(
                         )
 
                         val glow by animateFloatAsState(
-                            targetValue = if (isActive) GLOW_ALPHA else 0f,
+                            targetValue = if (isActive && lyricsGlowScale > 0.01f) (GLOW_ALPHA * lyricsGlowScale).coerceIn(0f, 1f) else 0f,
                             animationSpec = tween(durationMillis = 420),
                             label = "lyricGlow"
                         )
@@ -1918,13 +1920,16 @@ fun Lyrics(
                                 val isPureBacking = item.isBackground || (lyricLine.text.trim().startsWith("(") && lyricLine.text.trim().endsWith(")"))
                                 val hasIndic = lyricLine.text.any { it in '\u0900'..'\u0DFF' }
 
+                                val effectiveFontSize = when {
+                                    isPureBacking -> (lyricsTextSize * 0.68f).sp
+                                    isSynced -> lyricsTextSize.sp
+                                    else -> (lyricsTextSize * 0.9f).sp
+                                }
+                                val effectiveLineHeight = (effectiveFontSize.value * lyricsLineSpacing * (if (hasIndic) 1.12f else 1.0f)).sp
+
                                 val lyricStyle = MaterialTheme.typography.headlineLarge.copy(
-                                    fontSize = if (isPureBacking) BACKING_FONT_SIZE else if (isSynced) SYNCED_FONT_SIZE else UNSYNCED_FONT_SIZE,
-                                    lineHeight = when {
-                                        isPureBacking -> if (hasIndic) INDIC_BACKING_LINE_HEIGHT else BACKING_LINE_HEIGHT
-                                        isSynced -> if (hasIndic) INDIC_SYNCED_LINE_HEIGHT else SYNCED_LINE_HEIGHT
-                                        else -> if (hasIndic) INDIC_UNSYNCED_LINE_HEIGHT else UNSYNCED_LINE_HEIGHT
-                                    },
+                                    fontSize = effectiveFontSize,
+                                    lineHeight = effectiveLineHeight,
                                     fontStyle = if (isPureBacking) FontStyle.Italic else FontStyle.Normal,
                                     fontWeight = FontWeight.ExtraBold,
                                     textAlign = agentTextAlign,
@@ -2010,7 +2015,10 @@ fun Lyrics(
                                                     alpha = glow
                                                     clip = false
                                                 }
-                                                .blur(GLOW_RADIUS, BlurredEdgeTreatment.Unbounded)
+                                                .blur(
+                                                    (GLOW_RADIUS * lyricsGlowScale.coerceIn(0.4f, 2.0f)),
+                                                    BlurredEdgeTreatment.Unbounded
+                                                )
                                                 .then(room)
                                                 .graphicsLayer {
                                                     compositingStrategy = CompositingStrategy.Offscreen
@@ -2061,22 +2069,25 @@ fun Lyrics(
                                 val isPureBacking = item.isBackground || (mainText.trim().startsWith("(") && mainText.trim().endsWith(")"))
                                 val hasIndic = mainText.any { it in '\u0900'..'\u0DFF' }
 
+                                val effectiveFontSize = when {
+                                    isPureBacking -> (lyricsTextSize * 0.68f).sp
+                                    isSynced -> lyricsTextSize.sp
+                                    else -> (lyricsTextSize * 0.9f).sp
+                                }
+                                val effectiveLineHeight = (effectiveFontSize.value * lyricsLineSpacing * (if (hasIndic) 1.12f else 1.0f)).sp
+
                                 val lyricStyle = MaterialTheme.typography.headlineLarge.copy(
-                                    fontSize = if (isPureBacking) BACKING_FONT_SIZE else if (isSynced) SYNCED_FONT_SIZE else UNSYNCED_FONT_SIZE,
-                                    lineHeight = when {
-                                        isPureBacking -> if (hasIndic) INDIC_BACKING_LINE_HEIGHT else BACKING_LINE_HEIGHT
-                                        isSynced -> if (hasIndic) INDIC_SYNCED_LINE_HEIGHT else SYNCED_LINE_HEIGHT
-                                        else -> if (hasIndic) INDIC_UNSYNCED_LINE_HEIGHT else UNSYNCED_LINE_HEIGHT
-                                    },
+                                    fontSize = effectiveFontSize,
+                                    lineHeight = effectiveLineHeight,
                                     fontStyle = if (isPureBacking) FontStyle.Italic else FontStyle.Normal,
                                     fontWeight = FontWeight.ExtraBold,
                                     textAlign = agentTextAlign,
-                                    shadow = if (sentenceAlpha > UNSUNG_ALPHA) {
+                                    shadow = if (sentenceAlpha > UNSUNG_ALPHA && lyricsGlowScale > 0.01f) {
                                         val factor = (sentenceAlpha - UNSUNG_ALPHA) / (1f - UNSUNG_ALPHA)
                                         Shadow(
-                                            color = lineTextColor.copy(alpha = 0.5f * factor),
+                                            color = lineTextColor.copy(alpha = (0.5f * factor * lyricsGlowScale).coerceIn(0f, 1f)),
                                             offset = Offset.Zero,
-                                            blurRadius = (10f * factor).coerceAtLeast(0.1f)
+                                            blurRadius = (10f * factor * lyricsGlowScale).coerceAtLeast(0.1f)
                                         )
                                     } else null
                                 )
