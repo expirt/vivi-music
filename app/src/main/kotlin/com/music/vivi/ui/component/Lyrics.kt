@@ -2003,7 +2003,7 @@ fun Lyrics(
                                         modifier = riseAgainst(room),
                                     )
 
-                                    // 2. Blooming layer on held notes
+                                    // 2. Blooming glow layer on lit words
                                     if (glow > 0.01f) {
                                         Text(
                                             text = styledAnnotatedText,
@@ -2016,25 +2016,20 @@ fun Lyrics(
                                                     clip = false
                                                 }
                                                 .blur(
-                                                    (GLOW_RADIUS * lyricsGlowScale.coerceIn(0.4f, 2.0f)),
+                                                    (GLOW_RADIUS * lyricsGlowScale.coerceIn(0.4f, 2.5f)),
                                                     BlurredEdgeTreatment.Unbounded
                                                 )
-                                                .then(room)
-                                                .graphicsLayer {
-                                                    compositingStrategy = CompositingStrategy.Offscreen
-                                                    clip = false
-                                                }
-                                                .drawWithContent {
-                                                    val measured = layout ?: return@drawWithContent
-                                                    glowGrown(
-                                                        layout = measured,
-                                                        line = lyricLine,
-                                                        positionMs = drawnAt(),
-                                                        inset = GLOW_ROOM.toPx(),
-                                                        peak = WORD_RISE.toPx(),
-                                                        growth = growth,
+                                                .then(
+                                                    riseAgainst(
+                                                        Modifier
+                                                            .graphicsLayer {
+                                                                compositingStrategy = CompositingStrategy.Offscreen
+                                                                clip = false
+                                                            }
+                                                            .then(room)
+                                                            .then(sweep)
                                                     )
-                                                },
+                                                ),
                                         )
                                     }
 
