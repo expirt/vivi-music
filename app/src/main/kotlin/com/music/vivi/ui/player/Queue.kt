@@ -117,6 +117,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
@@ -125,6 +126,8 @@ import com.music.vivi.LocalListenTogetherManager
 import com.music.vivi.LocalPlayerConnection
 import com.music.vivi.R
 import com.music.vivi.constants.ListItemHeight
+import com.music.vivi.constants.PlaybackPitchKey
+import com.music.vivi.constants.PlaybackTempoKey
 import com.music.vivi.constants.PlayerBackgroundStyle
 import com.music.vivi.constants.QueueEditLockKey
 import com.music.vivi.constants.ShowCommentButtonKey
@@ -329,6 +332,9 @@ fun Queue(
     var dismissJob: Job? by remember { mutableStateOf(null) }
 
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showTempoPitchSyncDialog by rememberSaveable { mutableStateOf(false) }
+    var playbackTempo by rememberPreference(PlaybackTempoKey, defaultValue = 1.0f)
+    var playbackPitch by rememberPreference(PlaybackPitchKey, defaultValue = 0)
     var sleepTimerValue by remember { mutableFloatStateOf(30f) }
     val sleepTimerEnabled = remember(
         playerConnection.service.sleepTimer.triggerTime,
@@ -366,15 +372,15 @@ fun Queue(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 30.dp, vertical = 12.dp)
+                        .padding(horizontal = 24.dp, vertical = 12.dp)
                         .windowInsetsPadding(
                             WindowInsets.systemBars.only(
                                 WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
                             ),
                         ),
                 ) {
-                    val buttonSize = 42.dp
-                    val iconSize = 24.dp
+                    val buttonSize = if (showCommentButton) 38.dp else 40.dp
+                    val iconSize = 22.dp
                     val queueShape = RoundedCornerShape(
                         topStart = 50.dp, bottomStart = 50.dp,
                         topEnd = 3.dp, bottomEnd = 3.dp
@@ -478,6 +484,20 @@ fun Queue(
                         },
                         isActive = repeatMode != Player.REPEAT_MODE_OFF,
                         enabled = !isListenTogetherGuest,
+                        shape = middleShape,
+                        modifier = Modifier.size(buttonSize),
+                        textButtonColor = textButtonColor,
+                        iconButtonColor = iconButtonColor,
+                        iconSize = iconSize,
+                        textBackgroundColor = TextBackgroundColor,
+                        playerBackground = playerBackground
+                    )
+
+                    PlayerQueueButton(
+                        icon = R.drawable.speed,
+                        onClick = { showTempoPitchSyncDialog = true },
+                        isActive = kotlin.math.abs(playbackTempo - 1.0f) > 0.01f || playbackPitch != 0,
+                        enabled = !isListenTogetherGuest,
                         shape = repeatShape,
                         modifier = Modifier.size(buttonSize),
                         textButtonColor = textButtonColor,
@@ -524,6 +544,77 @@ fun Queue(
             }
             if (showAudioDeviceBottomSheet) {
                 AudioDeviceBottomSheet(onDismiss = { showAudioDeviceBottomSheet = false })
+            }
+
+            if (showTempoPitchSyncDialog) {
+                val applySyncedSpeedPitch = { rate: Float ->
+                    val rounded = (kotlin.math.round(rate * 20f) / 20f).coerceIn(0.5f, 2.0f)
+                    val semitones = kotlin.math.round(12.0 * kotlin.math.ln(rounded.toDouble()) / kotlin.math.ln(2.0)).toInt()
+                    playbackTempo = rounded
+                    playbackPitch = semitones
+                    playerConnection.player.playbackParameters = PlaybackParameters(rounded, rounded)
+                }
+
+                ActionPromptDialog(
+                    titleBar = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tempo_and_pitch),
+                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 1,
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                        }
+                    },
+                    onDismiss = { showTempoPitchSyncDialog = false },
+                    onConfirm = { showTempoPitchSyncDialog = false },
+                    onCancel = {
+                        playbackTempo = 1.0f
+                        playbackPitch = 0
+                        playerConnection.player.playbackParameters = PlaybackParameters(1.0f, 1.0f)
+                        showTempoPitchSyncDialog = false
+                    },
+                    content = {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            Text(
+                                text = "${String.format("%.2f", playbackTempo)}x",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Tempo & Pitch synced (${if (playbackPitch > 0) "+" else ""}$playbackPitch st)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                            )
+                            Slider(
+                                value = playbackTempo.coerceIn(0.5f, 2.0f),
+                                onValueChange = { applySyncedSpeedPitch(it) },
+                                valueRange = 0.5f..2.0f,
+                                steps = 29,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(top = 8.dp)
+                            ) {
+                                listOf(0.75f, 1.0f, 1.25f, 1.5f).forEach { preset ->
+                                    TextButton(onClick = { applySyncedSpeedPitch(preset) }) {
+                                        Text("${preset}x")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                )
             }
 
             if (showSleepTimerDialog) {
