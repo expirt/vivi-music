@@ -193,6 +193,8 @@ import com.music.vivi.constants.LyricsRomanizeKey
 import com.music.vivi.constants.LyricsRomanizeHindiKey
 import com.music.vivi.constants.LyricsRomanizePunjabiKey
 import com.music.vivi.constants.LyricsRomanizeMalayalamKey
+import com.music.vivi.constants.LyricsRomanizeArabicKey
+import com.music.vivi.constants.LyricsRomanizeUrduKey
 import com.music.vivi.constants.LyricsRomanizeJapaneseKey
 import com.music.vivi.constants.LyricsRomanizeKoreanKey
 import com.music.vivi.constants.LyricsRomanizeKyrgyzKey
@@ -213,6 +215,7 @@ import com.music.vivi.constants.LyricsTextPositionKey
 import com.music.vivi.constants.UseNewPlayerDesignKey
 import com.music.vivi.constants.PlayerBackgroundStyle
 import com.music.vivi.constants.OpenRouterApiKey
+import com.music.vivi.constants.AutoTranslateLyricsKey
 import com.music.vivi.constants.TranslateLyricsKey
 import com.music.vivi.constants.DeeplApiKey
 import com.music.vivi.constants.AiProviderKey
@@ -324,6 +327,8 @@ fun Lyrics(
     val romanizeHindiLyrics by rememberPreference(LyricsRomanizeHindiKey, true)
     val romanizePunjabiLyrics by rememberPreference(LyricsRomanizePunjabiKey, true)
     val romanizeMalayalamLyrics by rememberPreference(LyricsRomanizeMalayalamKey, true)
+    val romanizeArabicLyrics by rememberPreference(LyricsRomanizeArabicKey, true)
+    val romanizeUrduLyrics by rememberPreference(LyricsRomanizeUrduKey, true)
     val lyricsAnimationStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.VIVIMUSIC_1)
     val lyricsTextSize by rememberPreference(LyricsTextSizeKey, 24f)
     val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.3f)
@@ -339,11 +344,13 @@ fun Lyrics(
     val deeplApiKey by rememberPreference(DeeplApiKey, "")
     val aiProvider by rememberPreference(AiProviderKey, "OpenRouter")
     val openRouterBaseUrl by rememberPreference(OpenRouterBaseUrlKey, "https://openrouter.ai/api/v1/chat/completions")
-    val openRouterModel by rememberPreference(OpenRouterModelKey, "google/gemini-2.5-flash-lite")
+    val openRouterModel by rememberPreference(OpenRouterModelKey, "qwen/qwen3.7-flash")
     val translateLanguage by rememberPreference(TranslateLanguageKey, "en")
     val translateMode by rememberPreference(TranslateModeKey, "Literal")
     val deeplFormality by rememberPreference(DeeplFormalityKey, "default")
     val translateLyricsEnabled by rememberPreference(TranslateLyricsKey, defaultValue = false)
+    val autoTranslateLyrics by rememberPreference(AutoTranslateLyricsKey, defaultValue = false)
+    var lastAutoTranslatedSongId by rememberSaveable { mutableStateOf<String?>(null) }
     
     val scope = rememberCoroutineScope()
 
@@ -398,7 +405,8 @@ fun Lyrics(
         romanizeJapaneseLyrics, romanizeKoreanLyrics, romanizeRussianLyrics,
         romanizeUkrainianLyrics, romanizeSerbianLyrics, romanizeBulgarianLyrics,
         romanizeBelarusianLyrics, romanizeKyrgyzLyrics, romanizeMacedonianLyrics,
-        romanizeChineseLyrics, romanizeHindiLyrics, romanizePunjabiLyrics, romanizeMalayalamLyrics
+        romanizeChineseLyrics, romanizeHindiLyrics, romanizePunjabiLyrics,
+        romanizeMalayalamLyrics, romanizeArabicLyrics, romanizeUrduLyrics
     ) {
         if (lines.isNotEmpty() && romanizeLyrics) {
             val enabledLanguages: Set<String>? = if (romanizeAllLyrics) {
@@ -411,6 +419,8 @@ fun Lyrics(
                     if (romanizeHindiLyrics) add("hi")
                     if (romanizePunjabiLyrics) add("pa")
                     if (romanizeMalayalamLyrics) add("ml")
+                    if (romanizeArabicLyrics) add("ar")
+                    if (romanizeUrduLyrics) add("ur")
                     if (romanizeRussianLyrics) add("ru")
                     if (romanizeUkrainianLyrics) add("uk")
                     if (romanizeSerbianLyrics) add("sr")
@@ -442,8 +452,8 @@ fun Lyrics(
         }
     }
     
-    // Load translations from database on initial display
-    LaunchedEffect(lines, lyricsEntity, translateLanguage, translateMode, translateLyricsEnabled) {
+    // Load translations from database on initial display, and auto-translate new songs if enabled
+    LaunchedEffect(lines, lyricsEntity, translateLanguage, translateMode, translateLyricsEnabled, autoTranslateLyrics) {
         if (!translateLyricsEnabled) {
             if (LyricsTranslationHelper.hasActiveTranslations.value) {
                 LyricsTranslationHelper.triggerClearTranslations()
@@ -455,6 +465,29 @@ fun Lyrics(
                 targetLanguage = translateLanguage,
                 mode = translateMode
             )
+            if (autoTranslateLyrics && showLyrics && !LyricsTranslationHelper.hasActiveTranslations.value) {
+                val effectiveApiKey = if (aiProvider == "DeepL") deeplApiKey else openRouterApiKey
+                val songId = currentSong?.id.orEmpty()
+                if (effectiveApiKey.isNotBlank() && songId.isNotBlank() && songId != lastAutoTranslatedSongId) {
+                    lastAutoTranslatedSongId = songId
+                    LyricsTranslationHelper.translateLyrics(
+                        lyrics = lines,
+                        targetLanguage = translateLanguage,
+                        apiKey = openRouterApiKey,
+                        baseUrl = openRouterBaseUrl,
+                        model = openRouterModel,
+                        mode = translateMode,
+                        scope = scope,
+                        context = context,
+                        provider = aiProvider,
+                        deeplApiKey = deeplApiKey,
+                        deeplFormality = deeplFormality,
+                        useStreaming = true,
+                        songId = songId,
+                        database = database
+                    )
+                }
+            }
         }
     }
     
@@ -1098,7 +1131,9 @@ fun Lyrics(
                                     romanizeChineseLyrics ||
                                     romanizeHindiLyrics ||
                                     romanizePunjabiLyrics ||
-                                    romanizeMalayalamLyrics),
+                                    romanizeMalayalamLyrics ||
+                                    romanizeArabicLyrics ||
+                                    romanizeUrduLyrics),
                     showTranslated = hasActiveTranslations,
                     isAutoScrollActive = isAutoScrollEnabled,
                     isSelectionModeActive = isSelectionModeActive,
@@ -1631,7 +1666,9 @@ fun Lyrics(
                                         romanizeChineseLyrics ||
                                         romanizeHindiLyrics ||
                                         romanizePunjabiLyrics ||
-                                        romanizeMalayalamLyrics)
+                                        romanizeMalayalamLyrics ||
+                                        romanizeArabicLyrics ||
+                                        romanizeUrduLyrics)
 
                         val romanizedText by item.romanizedTextFlow.collectAsState()
                         val isRomanizedAvailable = showRomanized && romanizedText != null
@@ -2453,7 +2490,9 @@ fun Lyrics(
                                     romanizeChineseLyrics ||
                                     romanizeHindiLyrics ||
                                     romanizePunjabiLyrics ||
-                                    romanizeMalayalamLyrics)) {
+                                    romanizeMalayalamLyrics ||
+                                    romanizeArabicLyrics ||
+                                    romanizeUrduLyrics)) {
                             // Show secondary text (romanized or original) if available
                             subText?.let { text ->
                                 Text(

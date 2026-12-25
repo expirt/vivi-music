@@ -25,9 +25,9 @@ android {
         applicationId = "com.vivi.vivimusic"
         minSdk = 26
         targetSdk = 37
-        versionCode = 83
+        versionCode = 84
         val betaVersionName = project.findProperty("betaVersionName") as String?
-        versionName = betaVersionName ?: "7.0.4"
+        versionName = betaVersionName ?: "7.0.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -312,8 +312,7 @@ dependencies {
     implementation(project(":spotify"))
     implementation(project(":lyricsProvider"))
 
-    implementation(libs.innertubex)
-    implementation(libs.expressivelab)
+    implementation(libs.tubex)
 
 
 
@@ -322,6 +321,7 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.json)
+    implementation(libs.okhttp)
 
     // Protobuf for message serialization (lite version for Android)
     implementation(libs.protobuf.javalite)

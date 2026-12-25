@@ -5,6 +5,8 @@
 
 package com.music.vivi.constants
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -17,9 +19,22 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 import com.music.innertube.models.IpVersion
+import com.music.vivi.R
 
 val SetupWizardCompletedKey = booleanPreferencesKey("setup_wizard_completed")
 val EnableDynamicIconKey = booleanPreferencesKey("enableDynamicIcon")
+val AppIconKey = stringPreferencesKey("app_icon")
+
+enum class AppIcon(
+    val aliasName: String,
+    @DrawableRes val previewRes: Int,
+    @StringRes val labelRes: Int
+) {
+    DEFAULT("com.music.vivi.MainActivityDefault", R.drawable.icon, R.string.app_icon_default),
+    IOS("com.music.vivi.MainActivityIos", R.drawable.appicon_ios, R.string.app_icon_ios),
+    XMAS("com.music.vivi.MainActivityXmas", R.drawable.appicon_xmas, R.string.app_icon_xmas),
+    XMAS_COLOUR("com.music.vivi.MainActivityXmasColour", R.drawable.appicon_xmascolour, R.string.app_icon_xmas_colour);
+}
 val EnableHighRefreshRateKey = booleanPreferencesKey("enableHighRefreshRate")
 val GitHubAccessTokenKey = stringPreferencesKey("gitHubAccessToken")
 val DynamicThemeKey = booleanPreferencesKey("dynamicTheme")
@@ -31,6 +46,11 @@ val PureBlackMiniPlayerKey = booleanPreferencesKey("pureBlackMiniPlayer")
 val MiniPlayerOutlineKey = booleanPreferencesKey("miniPlayerOutline")
 val SelectedFontKey = stringPreferencesKey("selected_font")
 val CustomFontPathKey = stringPreferencesKey("custom_font_path")
+val CustomFontLightPathKey = stringPreferencesKey("custom_font_light_path")
+val CustomFontMediumPathKey = stringPreferencesKey("custom_font_medium_path")
+val CustomFontSemiBoldPathKey = stringPreferencesKey("custom_font_semibold_path")
+val CustomFontBoldPathKey = stringPreferencesKey("custom_font_bold_path")
+val CustomFontExtraBoldPathKey = stringPreferencesKey("custom_font_extrabold_path")
 
 enum class AppFont(val value: String) {
     POPPINS("poppins"),
@@ -94,12 +114,12 @@ val DeveloperModeKey = booleanPreferencesKey("developerMode")
 val EnableSettingsPopupKey = booleanPreferencesKey("enableSettingsPopup")
 val HasStarredRepoKey = booleanPreferencesKey("hasStarredRepo")
 val LastSeenStarPromptVersionKey = stringPreferencesKey("lastSeenStarPromptVersion")
+val SuggestionCountryKey = stringPreferencesKey("suggestionCountry")
 
 enum class SliderStyle {
     DEFAULT,
     WAVY,
     SLIM,
-    EXPRESSIVE,
     THIN
 }
 
@@ -121,6 +141,8 @@ val EnableYouLyPlusKey = booleanPreferencesKey("enableYouLyPlus")
 val EnablePaxsenixKey = booleanPreferencesKey("enablePaxsenix")
 val EnableUnisonKey = booleanPreferencesKey("enableUnison")
 val EnableBiniLyricsKey = booleanPreferencesKey("enableBiniLyrics")
+val EnableLyricsifyKey = booleanPreferencesKey("enableLyricsify")
+val LyricsifySessionKey = stringPreferencesKey("lyricsifySession")
 val HideExplicitKey = booleanPreferencesKey("hideExplicit")
 val HideVideoSongsKey = booleanPreferencesKey("hideVideoSongs")
 val HideYoutubeShortsKey = booleanPreferencesKey("hideYoutubeShorts")
@@ -179,6 +201,16 @@ val AutoBackupEnabledKey = booleanPreferencesKey("autoBackupEnabled")
 val AutoBackupWeeklyKey = booleanPreferencesKey("autoBackupWeekly")
 val AutoBackupBeforeUpdateKey = booleanPreferencesKey("autoBackupBeforeUpdate")
 
+enum class VideoQuality(val maxHeight: Int, val label: String) {
+    AUTO(720, "Auto"),
+    Q_1080P(1080, "1080p"),
+    Q_720P(720, "720p"),
+    Q_480P(480, "480p"),
+    Q_360P(360, "360p"),
+    Q_240P(240, "240p"),
+    Q_144P(144, "144p"),
+}
+
 enum class SaavnAudioQuality {
     QUALITY_320,
     QUALITY_160,
@@ -204,6 +236,7 @@ val ShuffleModeKey = booleanPreferencesKey("shuffleMode")
 val SkipSilenceKey = booleanPreferencesKey("skipSilence")
 val SkipSilenceInstantKey = booleanPreferencesKey("skipSilenceInstant")
 val AudioNormalizationKey = booleanPreferencesKey("audioNormalization")
+val AdaptiveNetworkStreamingKey = booleanPreferencesKey("adaptiveNetworkStreaming")
 val AutoLoadMoreKey = booleanPreferencesKey("autoLoadMore")
 val DisableLoadMoreWhenRepeatAllKey = booleanPreferencesKey("disableLoadMoreWhenRepeatAll")
 val AutoDownloadOnLikeKey = booleanPreferencesKey("autoDownloadOnLike")
@@ -230,25 +263,32 @@ enum class CrossfadeCurve {
     EASE_OUT_CUBIC,
     SMOOTHSTEP;
 
-    fun fadeOut(t: Float): Float =
-        when (this) {
-            EQUAL_POWER -> cos((t * Math.PI / 2.0)).toFloat()
-            EASE_OUT_QUAD -> (1f - t) * (1f - t)
-            EASE_OUT_CUBIC -> 1f - t * t * t
-            SMOOTHSTEP -> 1f - (3f * t * t - 2f * t * t * t)
+    private fun phaseFor(t: Float): Double {
+        val u = t.coerceIn(0f, 1f)
+        val warped = when (this) {
+            EQUAL_POWER -> u
+            EASE_OUT_QUAD -> 1f - (1f - u) * (1f - u)
+            EASE_OUT_CUBIC -> {
+                val inv = 1f - u
+                1f - inv * inv * inv
+            }
+            SMOOTHSTEP -> u * u * (3f - 2f * u)
         }
+        return warped.toDouble() * (Math.PI / 2.0)
+    }
+
+    fun fadeOut(t: Float): Float =
+        cos(phaseFor(t)).toFloat().coerceIn(0f, 1f)
 
     fun fadeIn(t: Float): Float =
-        when (this) {
-            SMOOTHSTEP -> 3f * t * t - 2f * t * t * t
-            else -> sin((t * Math.PI / 2.0)).toFloat()
-        }
+        sin(phaseFor(t)).toFloat().coerceIn(0f, 1f)
 }
 
 val MaxImageCacheSizeKey = intPreferencesKey("maxImageCacheSize")
 val MaxSongCacheSizeKey = intPreferencesKey("maxSongCacheSize")
 val MaxSpotifyCanvasCacheSizeKey = intPreferencesKey("maxSpotifyCanvasCacheSize")
 val MaxMotionArtworkCacheSizeKey = intPreferencesKey("maxMotionArtworkCacheSize")
+val MaxMusicVideoCacheSizeKey = intPreferencesKey("maxMusicVideoCacheSize")
 
 val AlwaysShowSkipNextKey = booleanPreferencesKey("alwaysShowSkipNext")
 val DisableScreenTimeoutKey = booleanPreferencesKey("disableScreenTimeout")
@@ -306,6 +346,13 @@ val LastFMUseSendLikes = booleanPreferencesKey("lastfmUseSendLikes")
 val ScrobbleDelayPercentKey = floatPreferencesKey("scrobbleDelayPercent")
 val ScrobbleMinSongDurationKey = intPreferencesKey("scrobbleMinSongDuration")
 val ScrobbleDelaySecondsKey = intPreferencesKey("scrobbleDelaySeconds")
+
+val EnableListenBrainzScrobblingKey = booleanPreferencesKey("listenbrainzScrobblingEnable")
+val ListenBrainzTokenKey = stringPreferencesKey("listenbrainzToken")
+val ListenBrainzUsernameKey = stringPreferencesKey("listenbrainzUsername")
+val ListenBrainzApiUrlKey = stringPreferencesKey("listenbrainzApiUrl")
+val ListenBrainzUseNowPlayingKey = booleanPreferencesKey("listenbrainzUseNowPlaying")
+val ListenBrainzUseSendLikesKey = booleanPreferencesKey("listenbrainzUseSendLikes")
 
 val ChipSortTypeKey = stringPreferencesKey("chipSortType")
 val SongSortTypeKey = stringPreferencesKey("songSortType")
@@ -508,6 +555,7 @@ enum class PreferredLyricsProvider {
     UNISON,
     SPOTIFY,
     BINI_LYRICS,
+    LYRICSIFY,
     LRC_RED,
     YOUTUBE_SUBTITLE,
     YOUTUBE_MUSIC
@@ -533,6 +581,11 @@ val HistoryDuration = floatPreferencesKey("historyDuration")
 
 val PlayerButtonsStyleKey = stringPreferencesKey("player_buttons_style")
 val PlayerBackgroundStyleKey = stringPreferencesKey("playerBackgroundStyle")
+val AppleMusicFitImageKey = booleanPreferencesKey("appleMusicFitImage")
+val HideOldPlayerVolumeSliderKey = booleanPreferencesKey("hideOldPlayerVolumeSlider")
+val VideoModeKey = booleanPreferencesKey("videoMode")
+val EnableVideoStreamingKey = booleanPreferencesKey("enableVideoStreaming")
+val VideoQualityKey = stringPreferencesKey("videoQuality")
 val MiniPlayerBackgroundStyleKey = stringPreferencesKey("miniPlayerBackgroundStyle")
 val ShowLyricsKey = booleanPreferencesKey("showLyrics")
 val SwipeLyricsKey = booleanPreferencesKey("swipeLyrics")
@@ -553,11 +606,14 @@ val LyricsRomanizeMacedonianKey = booleanPreferencesKey("lyricsRomanizeMacedonia
 val LyricsRomanizeHindiKey = booleanPreferencesKey("lyricsRomanizeHindi")
 val LyricsRomanizePunjabiKey = booleanPreferencesKey("lyricsRomanizePunjabi")
 val LyricsRomanizeMalayalamKey = booleanPreferencesKey("lyricsRomanizeMalayalam")
+val LyricsRomanizeArabicKey = booleanPreferencesKey("lyricsRomanizeArabic")
+val LyricsRomanizeUrduKey = booleanPreferencesKey("lyricsRomanizeUrdu")
 val LyricsRomanizeAllKey = booleanPreferencesKey("lyricsRomanizeAll")
 val LyricsRomanizeAsMainKey = booleanPreferencesKey("lyricsRomanizeAsMain")
 val LyricsRomanizeCyrillicByLineKey = booleanPreferencesKey("lyricsRomanizeCyrillicByLine")
 val LyricsRomanizeKey = booleanPreferencesKey("lyricsRomanize")
 val TranslateLyricsKey = booleanPreferencesKey("translateLyrics")
+val AutoTranslateLyricsKey = booleanPreferencesKey("autoTranslateLyrics")
 val LyricsPrioritizeSyncAccuracyKey = booleanPreferencesKey("lyricsPrioritizeSyncAccuracy")
 val OpenRouterApiKey = stringPreferencesKey("openRouterApiKey")
 val AiProviderKey = stringPreferencesKey("aiProvider")
